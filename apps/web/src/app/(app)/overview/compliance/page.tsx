@@ -2,7 +2,7 @@
 
 import { PERMISSIONS as P } from '@hrms/shared';
 import { FileText, FilePen, LifeBuoy, MessageSquareWarning, ScrollText, ShieldAlert, Vote } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { QuickActions, type QuickAction } from '@/components/overview';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Skeleton, Stat, StatusBadge } from '@/components/ui/display';
 import { useAuth } from '@/lib/auth';

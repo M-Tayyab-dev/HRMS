@@ -2,7 +2,7 @@
 
 import { forgotPasswordSchema } from '@hrms/shared';
 import { MailCheck } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/form';
