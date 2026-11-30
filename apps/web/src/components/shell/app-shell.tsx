@@ -2,7 +2,7 @@
 
 import { MODULE_INFO, PERMISSIONS as P, ROLE_LABELS } from '@hrms/shared';
 import { Bell, Lock, Menu, Moon, Sun, UserRound, X } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth, useMedicalEligible } from '@/lib/auth';
