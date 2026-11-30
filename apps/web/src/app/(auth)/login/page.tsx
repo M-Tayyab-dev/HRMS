@@ -1,7 +1,7 @@
 'use client';
 
 import { loginSchema } from '@hrms/shared';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
