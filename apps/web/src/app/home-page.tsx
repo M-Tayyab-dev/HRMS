@@ -7,7 +7,7 @@ import {
   ArrowRight, BarChart3, Bell, Building2, CalendarCheck2, CalendarDays, Check, CheckCircle2, ChevronDown, Clock, FileLock2, FileText,
   Fingerprint, KeyRound, LogIn, Megaphone, Menu, PlayCircle, ScrollText, ShieldCheck, Smartphone, Sparkles, Target, UserPlus, Users, Wallet, X, type LucideIcon,
 } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BillingCycle } from '@hrms/shared';
 import { CountryPicker } from '@/components/country-picker';

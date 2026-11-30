@@ -2,7 +2,7 @@
 
 import { AlertTriangle, CalendarClock, CalendarDays, CalendarRange, Clock, Contact, FileText, Fingerprint, HandCoins, House, Inbox, LifeBuoy, Megaphone, Receipt, Target, Timer, TrendingUp, UserCheck, UserRound, Users, Utensils } from 'lucide-react';
 import { ATTENDANCE_COLORS as C, auditActionLabel } from '@hrms/shared';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useEffect, useState } from 'react';
 import { CalendarView } from '@/components/calendar-view';
 import { PunchClock } from '@/components/punch-clock';
