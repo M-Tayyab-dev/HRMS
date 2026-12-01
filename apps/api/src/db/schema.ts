@@ -1342,6 +1342,75 @@ export const queryMessages = pgTable('query_messages', {
   createdAt: createdAt(),
 });
 
+/* ======================= HR letters & emails (plan module HR_LETTERS) ======================= */
+
+/** A company's own letter + matching email templates (seeded from the default library, then edited freely). */
+export const letterTemplates = pgTable(
+  'letter_templates',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    /** Default library key (e.g. WARNING); null for templates the company created itself. */
+    key: text('key'),
+    name: text('name').notNull(),
+    category: text('category').notNull(),
+    /** Employee document category the issued letter is filed under. */
+    documentCategory: text('document_category').notNull().default('OTHER_EMPLOYMENT'),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    emailSubject: text('email_subject').notNull(),
+    emailBody: text('email_body').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    updatedByUserId: uuid('updated_by_user_id'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('letter_templates_tenant_key_uq').on(t.tenantId, t.key)],
+);
+
+/**
+ * Register of every issued letter (the single record the dashboard, the Compliance tab and the employee's
+ * documents all read). The PDF is a file; the employee document links to the same file.
+ */
+export const issuedLetters = pgTable(
+  'issued_letters',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    /** LTR-2026-0001: per company, in issue order. */
+    referenceNo: text('reference_no').notNull(),
+    templateId: uuid('template_id').references(() => letterTemplates.id, { onDelete: 'set null' }),
+    templateName: text('template_name').notNull(),
+    category: text('category').notNull(),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    values: jsonb('values').$type<Record<string, string>>().notNull().default({}),
+    pdfFileId: uuid('pdf_file_id').references(() => files.id),
+    documentId: uuid('document_id').references(() => employeeDocuments.id, { onDelete: 'set null' }),
+    emailTo: text('email_to').notNull(),
+    emailSubject: text('email_subject').notNull(),
+    emailBody: text('email_body').notNull(),
+    emailStatus: text('email_status', { enum: ['QUEUED', 'SENT', 'FAILED'] }).notNull().default('QUEUED'),
+    emailAttempts: integer('email_attempts').notNull().default(0),
+    emailSentAt: ts('email_sent_at'),
+    emailError: text('email_error'),
+    /** Idempotency key from the issue form: the same submission never creates a second letter or email. */
+    requestKey: text('request_key').notNull(),
+    issuedByUserId: uuid('issued_by_user_id'),
+    issuedAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('issued_letters_tenant_request_uq').on(t.tenantId, t.requestKey),
+    uniqueIndex('issued_letters_tenant_ref_uq').on(t.tenantId, t.referenceNo),
+    index('issued_letters_employee_idx').on(t.employeeId, t.issuedAt),
+    index('issued_letters_tenant_time_idx').on(t.tenantId, t.issuedAt),
+  ],
+);
+
 /* ======================= Community (G1–G4) ======================= */
 
 export const posts = pgTable(

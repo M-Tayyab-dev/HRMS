@@ -12,12 +12,15 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { cn, date, dateTime, hours, money, monthLabel, relative, time } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
+import { LettersCard, type IssuedLetter, type LettersSummary } from '@/components/letters';
 
 interface Dash {
   today: string;
   month: string;
   currency: string;
   pendingApprovals: number;
+  letters?: LettersSummary;
+  myLetters?: IssuedLetter[];
   announcements: { id: string; title: string; body: string; createdAt: string; pinned: boolean }[];
   community: { id: string; type: string; title: string | null; body: string; createdAt: string }[];
   employee?: {
@@ -460,6 +463,9 @@ export default function DashboardPage() {
           </div>
         </section>
       )}
+
+      {/* ---------- HR letters (plan module HR_LETTERS): company letters for issuers, own letters for employees who have any ---------- */}
+      {(d.letters || !!d.myLetters?.length) && <LettersCard summary={d.letters} mine={d.myLetters} />}
 
       {/* ---------- Super Admin ---------- */}
       {d.system && (

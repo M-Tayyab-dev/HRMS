@@ -82,6 +82,12 @@ export const PERMISSIONS = {
   COMMUNITY_POSTING_MANAGE: 'community.posting.manage',
   ANNOUNCEMENTS_PUBLISH: 'announcements.publish',
 
+  // HR letters & emails (plan module HR_LETTERS)
+  /** Issue and send official letters to employees, and see the company's issued-letter register. */
+  LETTERS_ISSUE: 'letters.issue',
+  /** Edit the company's letter and email templates. */
+  LETTERS_TEMPLATES_MANAGE: 'letters.templates.manage',
+
   // Reports
   REPORTS_READ: 'reports.read',
   /** Sales revenue, sales reports and exports. Sales-department staff see them too; other roles need this. */
@@ -108,13 +114,14 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     P.KPI_APPROVE_HR, P.KPI_TARGETS_MANAGE, P.INCENTIVES_MANAGE,
     P.POLICIES_MANAGE, P.GUIDELINES_MANAGE, P.COMPLAINTS_MANAGE, P.QUERIES_READ_ALL, P.SURVEYS_MANAGE,
     P.COMMUNITY_MODERATE, P.COMMUNITY_POSTING_MANAGE, P.ANNOUNCEMENTS_PUBLISH,
+    P.LETTERS_ISSUE, P.LETTERS_TEMPLATES_MANAGE,
     P.REPORTS_READ,
   ],
   OPERATIONS: [
     P.USERS_MANAGE_ACCESS, P.EMPLOYEES_READ_ALL, P.HEADCOUNT_READ, P.DIRECTORY_SETTINGS,
     P.ATTENDANCE_READ_ALL, P.ATTENDANCE_MANAGE,
     P.PAYROLL_READ_ALL, P.PAYROLL_PROCESS, P.PAYROLL_APPROVE_OPS, P.LOANS_MANAGE, P.FOOD_ALLOWANCE_MANAGE,
-    P.COMMUNITY_POSTING_MANAGE, P.REPORTS_READ,
+    P.COMMUNITY_POSTING_MANAGE, P.LETTERS_ISSUE, P.LETTERS_TEMPLATES_MANAGE, P.REPORTS_READ,
   ],
   TEAM_LEAD: [
     P.EMPLOYEES_READ_TEAM, P.TEAMS_MANAGE_OWN, P.RESIGNATION_APPROVE_TL,
@@ -194,6 +201,8 @@ export const PERMISSION_INFO: Record<Permission, { group: string; label: string;
   'community.posting.manage': { group: 'Community', label: 'Control posting', description: 'Decide who may post and switch engagement features on or off.' },
   'announcements.publish': { group: 'Community', label: 'Publish announcements', description: 'Post official announcements to the feed and dashboards.' },
 
+  'letters.issue': { group: 'HR letters', label: 'Issue official letters', description: 'Issue letters from templates as PDF, email them to the employee and see all issued letters.' },
+  'letters.templates.manage': { group: 'HR letters', label: 'Edit letter templates', description: "Customise the company's letter and email templates." },
   'reports.read': { group: 'Reports', label: 'View reports', description: 'See company-wide reports and statistics.' },
   'sales.revenue.read': { group: 'Performance', label: 'View sales revenue', description: 'See sales revenue, sales reports and exports. People in the Sales department see them without this.' },
 };

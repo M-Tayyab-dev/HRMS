@@ -1,5 +1,6 @@
 import { PERMISSIONS as P, type Module, type Permission } from '@hrms/shared';
 import {
+  FileSignature,
   BadgeCheck,
   Banknote,
   Building2,
@@ -122,6 +123,7 @@ export const NAV: NavGroup[] = [
       { href: '/complaints', label: 'Complaints', icon: MessageSquareWarning, module: 'COMPLIANCE' },
       { href: '/queries', label: 'Queries & support', icon: LifeBuoy, module: 'COMPLIANCE' },
       { href: '/surveys', label: 'Surveys', icon: Vote, module: 'COMPLIANCE' },
+      { href: '/letters', label: 'HR letters', icon: FileSignature, module: 'HR_LETTERS', any: [P.LETTERS_ISSUE, P.LETTERS_TEMPLATES_MANAGE] },
     ],
   },
   {
