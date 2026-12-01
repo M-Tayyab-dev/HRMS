@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   PERMISSIONS as P,
+  buildOrgChart,
   canAssignRole,
   companyEmailDomains,
   joinedLabel,
@@ -34,10 +35,12 @@ import {
   userRoles,
   users,
 } from '../../db/schema';
+import { AccessService } from '../auth/access.service';
 import { AuthService } from '../auth/auth.service';
 import { nextEmployeeCode } from '../auth/provisioning';
 
 const manager = alias(employees, 'manager');
+const teamLead = alias(employees, 'team_lead');
 
 /** Fields hidden from anyone other than the employee and org-wide HR/Ops (F4). */
 const CONFIDENTIAL = ['basicSalary', 'cnic', 'fatherCnic'] as const;
@@ -49,6 +52,7 @@ export class EmployeesService {
     private readonly scope: ScopeService,
     private readonly auth: AuthService,
     private readonly notify: NotificationsService,
+    private readonly access: AccessService,
   ) {}
 
   private baseSelect() {
@@ -132,10 +136,13 @@ export class EmployeesService {
     await this.scope.assertCanView(id, P.EMPLOYEES_READ_ALL, P.EMPLOYEES_READ_TEAM);
     const row = one(await this.baseSelect().where(eq(employees.id, id)), 'Employee');
     const [team] = await this.db.tx
-      .select({ teamId: teams.id, teamName: teams.name, leadEmployeeId: teams.leadEmployeeId })
+      .select({ teamId: teams.id, teamName: teams.name, leadEmployeeId: teams.leadEmployeeId, leadName: teamLead.fullName, role: sql<'MEMBER' | 'LEAD'>`'MEMBER'` })
       .from(teamMembers)
       .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+      .innerJoin(teamLead, eq(teamLead.id, teams.leadEmployeeId))
       .where(eq(teamMembers.employeeId, id));
+    // Team Leads aren't members of the team they lead: show the team(s) they lead instead.
+    const led = await this.db.tx.select({ teamId: teams.id, teamName: teams.name }).from(teams).where(and(eq(teams.leadEmployeeId, id), eq(teams.isActive, true))).orderBy(asc(teams.name));
     const roles = row.userId
       ? (await this.db.tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, row.userId))).map((r) => r.role)
       : [];
@@ -144,7 +151,7 @@ export class EmployeesService {
       .select({ n: sql<number>`count(*)::int` })
       .from(employeePositions)
       .where(and(eq(employeePositions.employeeId, id), eq(employeePositions.changeType, 'PROMOTED')))) as [{ n: number }];
-    return { ...this.redact(row, currentUser(), await this.phonesPrivate()), team: team ?? null, roles, accountStatus: account?.status ?? null, hasPromotions: promotions > 0, tenure: tenureLabel(row.joiningDate) };
+    return { ...this.redact(row, currentUser(), await this.phonesPrivate()), team: team ?? null, ledTeams: led, roles, accountStatus: account?.status ?? null, hasPromotions: promotions > 0, tenure: tenureLabel(row.joiningDate) };
   }
 
   private async validatePlacement(departmentId: string, levelId: string) {
@@ -163,6 +170,7 @@ export class EmployeesService {
     const actor = currentUser();
     for (const r of input.roles) if (!canAssignRole(actor.roles, r)) throw forbidden(`You cannot grant the ${r} role`);
     const { level } = await this.validatePlacement(input.departmentId, input.levelId);
+    await this.assertReportingManager(null, input.reportingManagerId);
     await this.assertCompanyEmail(input.email);
     if (await emailInUse(this.db, input.email)) throw conflict('This email is already used by another account. Every account needs its own email.', 'EMAIL_TAKEN');
     await this.assertSeatAvailable();
@@ -246,7 +254,11 @@ export class EmployeesService {
     const tx = this.db.tx;
     const cur = one(await tx.select().from(employees).where(eq(employees.id, id)), 'Employee');
     if (input.departmentId || input.levelId) await this.validatePlacement(input.departmentId ?? cur.departmentId, input.levelId ?? cur.levelId);
-    if (input.reportingManagerId === id) throw badRequest('An employee cannot report to themselves');
+    if (input.reportingManagerId !== undefined && input.reportingManagerId !== cur.reportingManagerId) await this.assertReportingManager(id, input.reportingManagerId);
+    if (input.roles) {
+      if (!currentUser().permissions.has(P.USERS_MANAGE_ACCESS)) throw forbidden('You are not allowed to change system roles');
+      if (!cur.userId) throw badRequest('This employee has no login account, so roles cannot be assigned', 'NO_ACCOUNT');
+    }
     if (input.email && input.email !== cur.email) await this.assertCompanyEmail(input.email);
     if (input.email && input.email !== cur.email && (await emailInUse(this.db, input.email, cur.userId ?? undefined))) {
       throw conflict('This email is already used by another account. Every account needs its own email.', 'EMAIL_TAKEN');
@@ -254,10 +266,12 @@ export class EmployeesService {
     if (input.email && input.email !== cur.email && cur.userId) {
       await tx.update(users).set({ email: input.email }).where(eq(users.id, cur.userId));
     }
-    const { roles: _r, sendInvite: _s, password: _p, mustChangePassword: _m, ...rest } = input as EmployeeUpdateInput & { roles?: unknown; sendInvite?: unknown; password?: unknown; mustChangePassword?: unknown };
+    const { roles, sendInvite: _s, password: _p, mustChangePassword: _m, ...rest } = input as EmployeeUpdateInput & { sendInvite?: unknown; password?: unknown; mustChangePassword?: unknown };
     if (input.employmentStatus === 'ACTIVE' && cur.employmentStatus !== 'ACTIVE') await this.assertSeatAvailable();
     if (input.noExperience && !cur.noExperience) await this.assertNoExperienceRecords(id);
-    const updated = one(await tx.update(employees).set(rest).where(eq(employees.id, id)).returning());
+    const updated = Object.keys(rest).length ? one(await tx.update(employees).set(rest).where(eq(employees.id, id)).returning()) : cur;
+    const assignedRoles = roles && cur.userId ? await this.access.assignRoles(cur.userId, roles) : undefined;
+    if (input.departmentId && input.departmentId !== cur.departmentId) await this.leaveTeamsOutside(id, input.departmentId);
     // Level/department/salary changes through edit are recorded as an adjustment in the position history.
     if (input.levelId && input.levelId !== cur.levelId) {
       await this.closeAndOpenPosition(updated, 'ADJUSTED', todayIn((await tenantInfo(tx)).timezone));
@@ -270,7 +284,14 @@ export class EmployeesService {
       await tx.update(employees).set({ exitDate: null }).where(eq(employees.id, id));
       if (cur.userId) await this.restoreLogin(cur.userId);
     }
-    return updated;
+    return assignedRoles ? { ...updated, roles: assignedRoles } : updated;
+  }
+
+  /** Teams belong to a department: someone who moves to another department leaves their old team. */
+  private async leaveTeamsOutside(employeeId: string, departmentId: string) {
+    await this.db.tx.execute(sql`
+      delete from team_members tm using teams t
+      where tm.team_id = t.id and tm.employee_id = ${employeeId} and t.department_id <> ${departmentId}`);
   }
 
   /** Subscription limit on active employees. */
@@ -405,6 +426,7 @@ export class EmployeesService {
         .where(eq(employees.id, id))
         .returning(),
     );
+    if (departmentId !== cur.departmentId) await this.leaveTeamsOutside(id, departmentId);
     await this.closeAndOpenPosition(updated, changeType, input.effectiveDate, input.notes);
     await this.notify.notifyEmployees([id], {
       type: 'employee.promoted',
@@ -525,22 +547,75 @@ export class EmployeesService {
     }));
   }
 
-  /** Organisational hierarchy, top to bottom (B5). */
+  /**
+   * Organisational hierarchy, top to bottom (B5): company → CEO → Directors → … built from reporting managers.
+   * Each person comes with `parentId` (who they are drawn under) and `placedBy` (MANAGER, or how it was inferred
+   * when no valid manager is set), so the chart is always one finite tree that follows the latest data.
+   */
   async orgChart() {
-    const rows = await this.db.tx
+    const tx = this.db.tx;
+    const rows = await tx
       .select({
         id: employees.id,
         fullName: employees.fullName,
         designation: employees.designation,
         avatarFileId: employees.avatarFileId,
+        departmentId: employees.departmentId,
         departmentName: departments.name,
         hierarchyTier: employees.hierarchyTier,
         reportingManagerId: employees.reportingManagerId,
       })
       .from(employees)
       .innerJoin(departments, eq(departments.id, employees.departmentId))
-      .where(eq(employees.employmentStatus, 'ACTIVE'));
-    return rows;
+      .where(eq(employees.employmentStatus, 'ACTIVE'))
+      .orderBy(asc(employees.fullName));
+    const heads = await tx.select({ id: departments.id, head: departments.headEmployeeId }).from(departments);
+    const leads = await tx.select({ employeeId: teamMembers.employeeId, lead: teams.leadEmployeeId }).from(teamMembers).innerJoin(teams, eq(teams.id, teamMembers.teamId)).where(eq(teams.isActive, true));
+    const placement = buildOrgChart(rows, {
+      departmentHeads: Object.fromEntries(heads.map((h) => [h.id, h.head])),
+      teamLeads: Object.fromEntries(leads.map((l) => [l.employeeId, l.lead])),
+    });
+    const teamOf = new Map(leads.map((l) => [l.employeeId, l]));
+    const teamIdOf = new Map((await tx.select({ employeeId: teamMembers.employeeId, teamId: teamMembers.teamId }).from(teamMembers)).map((m) => [m.employeeId, m.teamId]));
+    return rows.map((r) => {
+      const p = placement.get(r.id)!;
+      return { ...r, teamId: teamOf.has(r.id) ? (teamIdOf.get(r.id) ?? null) : null, parentId: p.parentId, placedBy: p.via, managerIgnored: !!p.cycle || (!!r.reportingManagerId && p.via !== 'MANAGER') };
+    });
+  }
+
+  /** Departments with their teams and Team Leads, for the "Departments & teams" org chart (B5). */
+  async orgStructure() {
+    const tx = this.db.tx;
+    const depts = await tx
+      .select({ id: departments.id, name: departments.name, code: departments.code, headEmployeeId: departments.headEmployeeId })
+      .from(departments)
+      .where(eq(departments.isActive, true))
+      .orderBy(asc(departments.name));
+    const ts = await tx
+      .select({ id: teams.id, name: teams.name, departmentId: teams.departmentId, leadEmployeeId: teams.leadEmployeeId })
+      .from(teams)
+      .where(eq(teams.isActive, true))
+      .orderBy(asc(teams.name));
+    return depts.map((d) => ({ ...d, teams: ts.filter((t) => t.departmentId === d.id) }));
+  }
+
+  /** A manager must be another existing employee, and the chain above them must not lead back to this person. */
+  private async assertReportingManager(employeeId: string | null, managerId: string | null | undefined) {
+    if (!managerId) return;
+    if (employeeId && managerId === employeeId) throw badRequest('An employee cannot report to themselves', 'SELF_REPORTING');
+    const tx = this.db.tx;
+    const [m] = await tx.select({ id: employees.id }).from(employees).where(eq(employees.id, managerId));
+    if (!m) throw badRequest('The selected reporting manager was not found', 'MANAGER_NOT_FOUND');
+    if (!employeeId) return;
+    // Walk up from the new manager; reaching this employee means the change would create a loop.
+    const chain = await tx.execute(sql`
+      with recursive up(id, manager_id, depth) as (
+        select id, reporting_manager_id, 1 from employees where id = ${managerId}
+        union all
+        select e.id, e.reporting_manager_id, up.depth + 1 from employees e join up on e.id = up.manager_id where up.depth < 500
+      ) cycle id set is_cycle using path
+      select 1 from up where id = ${employeeId} limit 1`);
+    if (chain.rows.length) throw badRequest('This would create a circular reporting line: the selected manager already reports (directly or indirectly) to this employee.', 'CIRCULAR_REPORTING');
   }
 
   /* ---------------- B6 headcount ---------------- */

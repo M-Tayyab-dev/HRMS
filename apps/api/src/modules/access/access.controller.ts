@@ -99,19 +99,8 @@ export class AccessController {
   @RequireAny(P.USERS_MANAGE_ACCESS)
   @Audit('access.roles_changed', 'user')
   async setRoles(@Param('id', ParseUUIDPipe) id: string, @Body(zp(setUserRolesSchema)) body: z.infer<typeof setUserRolesSchema>) {
-    const tx = this.db.tx;
-    const actor = currentUser();
-    const target = await this.targetUser(id);
-    const next = [...new Set<Role>([...body.roles, 'EMPLOYEE'])];
-    const changed = [...next.filter((r) => !target.roles.includes(r)), ...target.roles.filter((r) => !next.includes(r))];
-    if (changed.some((r) => !canAssignRole(actor.roles, r))) throw forbidden('You cannot grant or revoke that role');
-    if (target.roles.includes('SUPER_ADMIN') && !next.includes('SUPER_ADMIN')) {
-      const [{ n }] = (await tx.select({ n: sql<number>`count(*)::int` }).from(userRoles).where(eq(userRoles.role, 'SUPER_ADMIN'))) as [{ n: number }];
-      if (n <= 1) throw badRequest('There must be at least one Company Admin');
-    }
-    await tx.delete(userRoles).where(eq(userRoles.userId, id));
-    await tx.insert(userRoles).values(next.map((role) => ({ tenantId: actor.tenantId, userId: id, role })));
-    return { id, roles: next };
+    await this.targetUser(id);
+    return { id, roles: await this.access.assignRoles(id, body.roles) };
   }
 
   @Patch('users/:id/status')

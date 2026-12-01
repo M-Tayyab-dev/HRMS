@@ -1,6 +1,6 @@
 'use client';
 
-import { BLOOD_GROUPS, EMPLOYMENT_STATUSES, HIERARCHY_LABELS, HIERARCHY_TIERS, PERMISSIONS as P, formatPhoneDisplay, phoneProblem, promotionSchema, joinedLabel } from '@hrms/shared';
+import { BLOOD_GROUPS, EMPLOYMENT_STATUSES, HIERARCHY_LABELS, HIERARCHY_TIERS, PERMISSIONS as P, ROLES, ROLE_LABELS, canAssignRole, formatPhoneDisplay, phoneProblem, promotionSchema, joinedLabel, type Role } from '@hrms/shared';
 import { ArrowLeft, BadgeCheck, Camera, EyeOff, Info, KeyRound, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
 import Link from '@/components/ui/link';
 import { use, useEffect, useRef, useState } from 'react';
@@ -21,6 +21,7 @@ import { applyServerErrors, fieldError, useZodForm } from '@/lib/form';
 import { date, hours, money, todayLocal } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
 import type { EmployeeDetail } from '../../profile/page';
+import { orgLevelLabel, teamLabel, teamLeadLabel } from '@/components/employee-labels';
 import { IdCard, useIdCardContext } from '@/components/id-card';
 
 function EmployeeIdCard({ emp }: { emp: EmployeeDetail }) {
@@ -77,10 +78,16 @@ const badDependents = (v: string) => v !== '' && (!Number.isInteger(Number(v)) |
 
 function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
   const qc = useQueryClient();
-  const { me } = useAuth();
+  const { me, can } = useAuth();
   const [v, setV] = useState<Record<string, unknown>>({});
+  const [roles, setRoles] = useState<Role[]>([]);
   const [busy, setBusy] = useState(false);
   const { data: levels } = useLevels((v.departmentId as string) ?? emp.departmentId);
+  const actorRoles = (me?.user.roles ?? []) as Role[];
+  const currentRoles = (emp.roles ?? []) as Role[];
+  // System roles (access) are separate from the designation (job title) and the reporting manager.
+  const canEditRoles = !!emp.userId && emp.userId !== me?.user.id && can(P.USERS_MANAGE_ACCESS) && currentRoles.every((r) => canAssignRole(actorRoles, r));
+  const rolesChanged = [...roles].sort().join() !== [...currentRoles].sort().join();
   useEffect(() => {
     if (open)
       setV({
@@ -90,6 +97,7 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
         fatherCnic: emp.fatherCnic ?? '', bloodGroup: emp.bloodGroup ?? '', contactNo: emp.contactNo ?? '', emergencyContact: emp.emergencyContact ?? '',
         medicalEligible: !!emp.medicalEligible, hidePhone: !!emp.hidePhone, dependents: emp.dependents ?? 0,
       });
+    if (open) setRoles([...new Set<Role>([...((emp.roles ?? []) as Role[]), 'EMPLOYEE'])]);
   }, [open, emp]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
   const save = async () => {
@@ -101,9 +109,11 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
           .map(([k, x]) => [k, k === 'basicSalary' || k === 'dependents' ? Number(x) : x]),
       );
       if (v.reportingManagerId === '') body.reportingManagerId = null;
+      if (canEditRoles && rolesChanged) body.roles = roles;
       await api.patch(`/employees/${emp.id}`, body);
       toast.success('Employee updated');
-      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/employees') });
+      // Profile, lists, the directory and the org chart all show these fields.
+      qc.invalidateQueries({ predicate: (q) => ['/employees', '/directory', '/access/users'].some((k) => String(q.queryKey[0]).startsWith(k)) });
       onOpenChange(false);
     } catch (e) {
       toast.error((e as Error).message);
@@ -118,7 +128,7 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
       <FormGrid cols={3}>
         <Field label="Full name">{(a) => <Input {...a} value={s('fullName')} onChange={set('fullName')} />}</Field>
         <Field label="Company email">{(a) => <CompanyEmailInput {...a} domain={me?.tenant.emailDomain} domains={me?.tenant.emailDomains} value={s('email')} onChange={(v) => setV((x) => ({ ...x, email: v }))} />}</Field>
-        <Field label="Designation" hint="Set by the level">{(a) => <Input {...a} readOnly tabIndex={-1} className="cursor-not-allowed bg-muted text-muted-foreground" value={s('designation')} />}</Field>
+        <Field label="Designation" hint="Job title. Choosing a level fills it in; you can change it.">{(a) => <Input {...a} maxLength={120} value={s('designation')} onChange={set('designation')} />}</Field>
         <Field label="Department">{(a) => <DepartmentSelect {...a} value={s('departmentId')} onChange={(e) => setV((x) => ({ ...x, departmentId: e.target.value, levelId: '' }))} />}</Field>
         <Field label="Level" hint="Choosing a level fills in its designation and default salary">{(a) => <Select {...a} value={s('levelId')} onChange={(e) => { const l = levels?.find((x) => x.id === e.target.value); setV((x) => ({ ...x, levelId: e.target.value, ...(l ? { designation: l.title, basicSalary: l.defaultSalary } : {}) })); }}><option value="">Select…</option>{levels?.map((l) => <option key={l.id} value={l.id}>{l.code} – {l.title}</option>)}</Select>}</Field>
         <Field label="Basic salary">{(a) => <Input {...a} type="number" value={s('basicSalary')} onChange={set('basicSalary')} />}</Field>
@@ -126,7 +136,7 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
         <Field label="Date of birth">{(a) => <Input {...a} type="date" value={s('dateOfBirth')} onChange={set('dateOfBirth')} />}</Field>
         <Field label="Status">{(a) => <Select {...a} value={s('employmentStatus')} onChange={set('employmentStatus')}>{EMPLOYMENT_STATUSES.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
         <Field label="Reporting manager">{(a) => <EmployeeSelect {...a} placeholder="None" value={s('reportingManagerId')} onChange={set('reportingManagerId')} filter={(e) => e.id !== emp.id} />}</Field>
-        <Field label="Hierarchy">{(a) => <Select {...a} value={s('hierarchyTier')} onChange={set('hierarchyTier')}>{HIERARCHY_TIERS.map((t) => <option key={t} value={t}>{HIERARCHY_LABELS[t]}</option>)}</Select>}</Field>
+        <Field label="Hierarchy" hint="Position in the org chart">{(a) => <Select {...a} value={s('hierarchyTier')} onChange={set('hierarchyTier')}>{HIERARCHY_TIERS.map((t) => <option key={t} value={t}>{HIERARCHY_LABELS[t]}</option>)}</Select>}</Field>
         <Field label="Blood group">{(a) => <Select {...a} value={s('bloodGroup')} onChange={set('bloodGroup')}><option value="">—</option>{BLOOD_GROUPS.map((b) => <option key={b}>{b}</option>)}</Select>}</Field>
         <Field label="CNIC">{(a) => <CnicInput {...a} value={s('cnic')} onChange={set('cnic')} />}</Field>
         <Field label="Father/Guardian Name">{(a) => <Input {...a} value={s('fatherName')} onChange={set('fatherName')} />}</Field>
@@ -142,6 +152,19 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
       <div className="mt-5 border-t pt-4">
         <Checkbox label="Eligible for medical claims" checked={!!v.medicalEligible} onChange={(e) => setV((x) => ({ ...x, medicalEligible: e.target.checked }))} />
         <p className="mt-1 ml-6 text-xs text-muted-foreground">They can claim medical expenses up to the company's yearly limit. Without this, Medical claims is hidden for them.</p>
+      </div>
+      <div className="mt-5 border-t pt-4">
+        <p className="text-sm font-medium">System roles</p>
+        <p className="mb-3 text-xs text-muted-foreground">
+          What they can do in the app. Separate from their designation and reporting manager. Everyone keeps the Employee role.
+          {!emp.userId ? ' This employee has no login account yet.' : emp.userId === me?.user.id ? ' You cannot change your own roles.' : !canEditRoles ? ' You are not allowed to change these roles.' : ''}
+        </p>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {ROLES.map((r) => (
+            <Checkbox key={r} label={ROLE_LABELS[r]} checked={roles.includes(r)} disabled={!canEditRoles || r === 'EMPLOYEE' || !canAssignRole(actorRoles, r)}
+              onChange={() => setRoles((x) => (x.includes(r) ? x.filter((y) => y !== r) : [...x, r]))} />
+          ))}
+        </div>
       </div>
       {emp.userId && emp.userId !== me?.user.id && <SignInAccess userId={emp.userId} email={emp.email} />}
     </Dialog>
@@ -359,7 +382,7 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
                 <Card>
                   <CardHeader title="Employment" />
                   <CardBody>
-                    <KeyValue items={[['Employee ID', emp.employeeCode], ['Department', emp.departmentName], ['Designation', emp.designation], ['Level', `${emp.levelCode} – ${emp.levelTitle}`], ['Team', emp.team?.teamName], ['Reporting manager', emp.reportingManagerName], ['Hierarchy', HIERARCHY_LABELS[emp.hierarchyTier as keyof typeof HIERARCHY_LABELS]], ['Joined', date(emp.joiningDate)], ['Exit date', emp.exitDate ? date(emp.exitDate) : null], ['Basic salary', emp.basicSalary !== null ? money(emp.basicSalary, currency) : 'Confidential'], ['Roles', emp.roles.join(', ').toLowerCase().replace(/_/g, ' ')]]} />
+                    <KeyValue items={[['Employee ID', emp.employeeCode], ['Department', emp.departmentName], ['Team', teamLabel(emp)], ['Team Lead', teamLeadLabel(emp)], ['Reporting manager', emp.reportingManagerName ?? 'Not set'], ['Designation', emp.designation], ['Organisational level', orgLevelLabel(emp)], ['Joined', date(emp.joiningDate)], ['Exit date', emp.exitDate ? date(emp.exitDate) : null], ['Basic salary', emp.basicSalary !== null ? money(emp.basicSalary, currency) : 'Confidential'], ['Roles', emp.roles.join(', ').toLowerCase().replace(/_/g, ' ')]]} />
                   </CardBody>
                 </Card>
                 <div className="space-y-6">

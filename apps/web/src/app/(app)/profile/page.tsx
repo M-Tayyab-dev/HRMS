@@ -1,5 +1,6 @@
 'use client';
 
+import { orgLevelLabel, teamLabel, teamLeadLabel } from '@/components/employee-labels';
 import { BLOOD_GROUPS, PERMISSIONS as P, changePasswordSchema, resignationSchema, selfProfileSchema, joinedLabel, type SocialLinks } from '@hrms/shared';
 import { Camera, Lock } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -47,7 +48,9 @@ export interface EmployeeDetail {
   employmentStatus: string;
   basicSalary: number | null;
   workScheduleId: string | null;
-  team: { teamId: string; teamName: string } | null;
+  team: { teamId: string; teamName: string; leadEmployeeId: string; leadName: string | null } | null;
+  /** Teams this person leads (Team Leads aren't members of their own team). */
+  ledTeams?: { teamId: string; teamName: string }[];
   roles: string[];
   accountStatus: string | null;
   tenure: string;
@@ -279,10 +282,11 @@ function ProfileInner() {
                         ['Employee ID', emp.employeeCode],
                         ['Company email', emp.email],
                         ['Department', emp.departmentName],
+                        ['Team', teamLabel(emp)],
+                        ['Team Lead', teamLeadLabel(emp)],
+                        ['Reporting manager', emp.reportingManagerName ?? 'Not set'],
                         ['Designation', emp.designation],
-                        ['Level', `${emp.levelCode} – ${emp.levelTitle}`],
-                        ['Reporting manager', emp.reportingManagerName],
-                        ['Team', emp.team?.teamName],
+                        ['Organisational level', orgLevelLabel(emp)],
                         ['Joining date', date(emp.joiningDate)],
                         ['Basic salary', money(emp.basicSalary, me.tenant.currency)],
                       ]}
@@ -317,3 +321,4 @@ export default function ProfilePage() {
     </Suspense>
   );
 }
+

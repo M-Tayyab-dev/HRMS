@@ -143,6 +143,11 @@ export class EmployeesController {
     return this.svc.orgChart();
   }
 
+  @Get('directory/org-structure')
+  orgStructure() {
+    return this.svc.orgStructure();
+  }
+
   @Get('headcount')
   @RequireAny(P.HEADCOUNT_READ)
   headcount() {

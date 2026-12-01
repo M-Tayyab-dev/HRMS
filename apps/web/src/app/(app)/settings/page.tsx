@@ -20,6 +20,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { currencyOptions, timeZoneOptions } from '@/lib/locale-options';
 import { DeleteButton } from '@/components/delete-button';
 import { IdCard } from '@/components/id-card';
+import { PayslipSettingsPanel } from '@/components/payslip-settings';
 import { todayLocal } from '@/lib/format';
 
 interface S { name: string; slug: string; timezone: string; currency: string; settings: { directoryShowJoinDate: boolean; directoryShowPhone?: boolean; sessionIdleMinutes?: number; medicalAnnualLimit: number; overtimeThresholdMinutes: number; payrollWorkingHoursBased: boolean; birthdayPostTitle?: string; birthdayPostBody?: string; idCard?: Partial<IdCardTemplate> } }
@@ -287,6 +288,7 @@ export default function SettingsPage() {
         { value: 'company', label: 'Company', hidden: !can(P.TENANT_SETTINGS, P.DIRECTORY_SETTINGS), content: <div className="space-y-6">{can(P.TENANT_SETTINGS) && <CompanyLogoCard />}<Company /></div> },
         { value: 'schedules', label: 'Working hours', hidden: !can(P.ATTENDANCE_MANAGE), content: <Schedules /> },
         { value: 'id-card', label: 'ID card', hidden: !can(P.TENANT_SETTINGS), content: <IdCardSettings /> },
+        { value: 'salary-slip', label: 'Salary slip', hidden: !can(P.TENANT_SETTINGS, P.PAYROLL_PROCESS) || !hasModule('PAYROLL'), content: <PayslipSettingsPanel /> },
         { value: 'community', label: 'Community', hidden: !can(P.TENANT_SETTINGS) || !hasModule('COMMUNITY'), content: <BirthdayTemplate /> },
       ]} />
     </>

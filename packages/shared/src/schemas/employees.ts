@@ -52,7 +52,14 @@ export type EmployeeInput = z.infer<typeof employeeSchema>;
 export const employeeUpdateSchema = employeeSchema
   .omit({ roles: true, sendInvite: true, password: true, mustChangePassword: true })
   .partial()
-  .extend({ employmentStatus: z.enum(EMPLOYMENT_STATUSES).optional() });
+  .extend({
+    employmentStatus: z.enum(EMPLOYMENT_STATUSES).optional(),
+    /**
+     * System roles (access), changed by people who may manage user access. Separate from the designation
+     * (job title) and the reporting manager. EMPLOYEE is always kept. Omit to leave roles unchanged.
+     */
+    roles: z.array(z.enum(ROLES)).min(1).optional(),
+  });
 export type EmployeeUpdateInput = z.infer<typeof employeeUpdateSchema>;
 
 export const employeeListQuery = z.object({
