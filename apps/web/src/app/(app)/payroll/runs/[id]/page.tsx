@@ -2,7 +2,7 @@
 
 import { PERMISSIONS as P } from '@hrms/shared';
 import { ArrowLeft, Banknote, Lock, RefreshCw, Send, Unlock } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { use, useState } from 'react';
 import { DecisionButtons } from '@/components/domain';
 import { PayslipView, type Payslip } from '@/components/payslip-view';
