@@ -8,6 +8,8 @@ import {
   adminSetPasswordSchema,
   canAssignRole,
   pagination,
+  permissionAllowed,
+  type Permission,
   rolePermissionsSchema,
   setUserRolesSchema,
   setUserStatusSchema,
@@ -170,15 +172,21 @@ export class AccessController {
     if (role === 'SUPER_ADMIN') throw badRequest('The Company Admin always has full access');
     const actor = currentUser();
     this.access.forgetAll();
-    // Nobody can grant a permission they don't hold themselves (prevents privilege escalation).
-    const missing = body.permissions.filter((p) => !actor.permissions.has(p as never));
-    if (missing.length) throw forbidden(`You cannot grant permissions you don't have: ${missing.join(', ')}`);
     const tx = this.db.tx;
+    // Permissions of modules outside the company's plan are not edited here: they stay exactly as stored and only take
+    // effect once the plan includes the module (so saving a role never fails on, or slips in, a module you don't have).
+    const inPlan = (p: string) => permissionAllowed(p as Permission, actor.modules);
+    const kept = (await tx.select({ permission: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.role, role))).map((r) => r.permission).filter((p) => !inPlan(p));
+    const requested = [...new Set(body.permissions.filter(inPlan))];
+    // Nobody can grant a permission they don't hold themselves (prevents privilege escalation).
+    const missing = requested.filter((p) => !actor.permissions.has(p as never));
+    if (missing.length) throw forbidden(`You cannot grant permissions you don't have: ${missing.join(', ')}`);
+    const next = [...requested, ...kept];
     await tx.delete(rolePermissions).where(eq(rolePermissions.role, role));
-    if (body.permissions.length) {
-      await tx.insert(rolePermissions).values(body.permissions.map((permission) => ({ tenantId: actor.tenantId, role, permission })));
+    if (next.length) {
+      await tx.insert(rolePermissions).values(next.map((permission) => ({ tenantId: actor.tenantId, role, permission })));
     }
-    return { role, permissions: body.permissions };
+    return { role, permissions: next };
   }
 
   /** F5 – audit trail browser. */

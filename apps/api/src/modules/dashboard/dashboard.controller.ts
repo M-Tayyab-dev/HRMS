@@ -7,6 +7,7 @@ import { addDays, dayOfWeek, todayIn, zonedInstant } from '../../common/tz';
 import { tenantInfo } from '../../common/util';
 import { ApprovalsService } from '../../core/approvals.service';
 import { ScopeService } from '../../core/scope.service';
+import { LettersService } from '../letters/letters.service';
 import { DbService } from '../../db/db.service';
 import {
   attendanceDays,
@@ -55,6 +56,7 @@ export class DashboardController {
     private readonly scope: ScopeService,
     private readonly attendance: AttendanceService,
     private readonly leave: LeaveService,
+    private readonly letters: LettersService,
   ) {}
 
   /** Everything currently waiting on the signed-in user (H1, G4). */
@@ -313,6 +315,11 @@ export class DashboardController {
     }
 
     out.pendingApprovals = (await this.inbox()).length;
+    // HR letters (plan module HR_LETTERS): recent company letters for issuers, the person's own letters otherwise.
+    if (u.modules.includes('HR_LETTERS')) {
+      if (u.permissions.has(P.LETTERS_ISSUE)) out.letters = await this.letters.summary();
+      else if (u.employeeId) out.myLetters = await this.letters.mine(5);
+    }
     return out;
   }
 }
