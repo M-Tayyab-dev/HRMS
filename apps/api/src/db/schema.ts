@@ -64,6 +64,10 @@ export interface TenantSettings {
   birthdayPostBody?: string;
   /** Employee ID card template (see IdCardTemplate in @hrms/shared). */
   idCard?: Record<string, unknown>;
+  /** Salary slip PDF design (PayslipTemplate in @hrms/shared). Company name and logo always come from the company itself. */
+  payslipTemplate?: Record<string, unknown>;
+  /** Monthly salary slip emails (PayslipAutomation in @hrms/shared). */
+  payslipAutomation?: Record<string, unknown>;
 }
 
 export const DEFAULT_TENANT_SETTINGS: TenantSettings = {
@@ -593,20 +597,25 @@ export const employeeDocuments = pgTable(
   (t) => [index('emp_docs_employee_idx').on(t.employeeId)],
 );
 
-export const teams = pgTable('teams', {
-  id: id(),
-  tenantId: tenantId(),
-  name: text('name').notNull(),
-  departmentId: uuid('department_id')
-    .notNull()
-    .references(() => departments.id),
-  leadEmployeeId: uuid('lead_employee_id')
-    .notNull()
-    .references(() => employees.id),
-  isActive: boolean('is_active').notNull().default(true),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+/** A department has any number of teams; each has its own Team Lead, and names are unique within the department. */
+export const teams = pgTable(
+  'teams',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    name: text('name').notNull(),
+    departmentId: uuid('department_id')
+      .notNull()
+      .references(() => departments.id),
+    leadEmployeeId: uuid('lead_employee_id')
+      .notNull()
+      .references(() => employees.id),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('teams_department_idx').on(t.departmentId)],
+);
 
 export const teamMembers = pgTable(
   'team_members',
@@ -1013,6 +1022,75 @@ export const payslips = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('payslips_run_employee_uq').on(t.payrollRunId, t.employeeId), index('payslips_employee_idx').on(t.employeeId)],
+);
+
+/**
+ * Salary slip PDF + email for one payslip (D1). PDF generation, email delivery, payroll approval (payroll_runs.status)
+ * and payment (payroll_runs.status = PAID) are separate statuses: an email never marks a salary as paid.
+ * One current row per payslip (unique while not superseded); reopening payroll supersedes it, and the stored PDF keeps
+ * the design and figures it was generated with.
+ */
+export const payslipDeliveries = pgTable(
+  'payslip_deliveries',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    payslipId: uuid('payslip_id')
+      .notNull()
+      .references(() => payslips.id, { onDelete: 'cascade' }),
+    payrollRunId: uuid('payroll_run_id')
+      .notNull()
+      .references(() => payrollRuns.id, { onDelete: 'cascade' }),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    period: text('period').notNull(),
+    pdfFileId: uuid('pdf_file_id').references(() => files.id),
+    pdfStatus: text('pdf_status', { enum: ['PENDING', 'GENERATED', 'FAILED'] }).notNull().default('PENDING'),
+    pdfGeneratedAt: ts('pdf_generated_at'),
+    pdfError: text('pdf_error'),
+    /** Salary slip design used for this PDF (later design changes don't touch it). */
+    design: jsonb('design').$type<Record<string, unknown>>(),
+    emailTo: text('email_to'),
+    emailStatus: text('email_status', { enum: ['NOT_SENT', 'QUEUED', 'SENT', 'FAILED'] }).notNull().default('NOT_SENT'),
+    emailAttempts: integer('email_attempts').notNull().default(0),
+    emailQueuedAt: ts('email_queued_at'),
+    emailSentAt: ts('email_sent_at'),
+    emailError: text('email_error'),
+    /** AUTO = scheduled date, MANUAL = HR generated it, RESEND = HR re-sent the email. */
+    trigger: text('trigger', { enum: ['AUTO', 'MANUAL', 'RESEND'] }).notNull().default('AUTO'),
+    supersededAt: ts('superseded_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('payslip_deliveries_current_uq').on(t.payslipId).where(sql`superseded_at is null`),
+    index('payslip_deliveries_run_idx').on(t.payrollRunId),
+    index('payslip_deliveries_employee_idx').on(t.employeeId, t.period),
+  ],
+);
+
+/** History of salary slip processing per month (scheduled and manual), with what happened. */
+export const payslipDispatches = pgTable(
+  'payslip_dispatches',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    period: text('period').notNull(),
+    payrollRunId: uuid('payroll_run_id').references(() => payrollRuns.id, { onDelete: 'set null' }),
+    trigger: text('trigger', { enum: ['AUTO', 'MANUAL', 'RETRY'] }).notNull(),
+    /** COMPLETED, PARTIAL (some failed), SKIPPED (e.g. payroll not approved yet), FAILED. */
+    status: text('status', { enum: ['COMPLETED', 'PARTIAL', 'SKIPPED', 'FAILED'] }).notNull(),
+    generated: integer('generated').notNull().default(0),
+    queued: integer('queued').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    message: text('message'),
+    /** Local date it ran on (company time zone); one automatic run per period per day. */
+    runDate: date('run_date', { mode: 'string' }).notNull(),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('payslip_dispatches_period_idx').on(t.tenantId, t.period, t.createdAt)],
 );
 
 export const loans = pgTable('loans', {

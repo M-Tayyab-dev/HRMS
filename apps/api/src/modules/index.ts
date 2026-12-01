@@ -25,6 +25,7 @@ import { LeaveService } from './leave/leave.service';
 import { OrgController } from './org/org.controller';
 import { PayrollController } from './payroll/payroll.controller';
 import { PayrollService } from './payroll/payroll.service';
+import { PayslipDeliveryService } from './payroll/payslip-delivery.service';
 import { PerformanceController } from './performance/performance.controller';
 import { SurveysController } from './performance/surveys.controller';
 import { SalesController } from './performance/sales.controller';
@@ -47,7 +48,7 @@ export class EmployeesModule {}
 export class WorkforceModule {}
 
 /** Part D – payroll */
-@Module({ imports: [WorkforceModule], controllers: [PayrollController], providers: [PayrollService] })
+@Module({ imports: [WorkforceModule], controllers: [PayrollController], providers: [PayrollService, PayslipDeliveryService], exports: [PayslipDeliveryService] })
 export class PayrollModule {}
 
 /** Part E – performance */
@@ -63,7 +64,7 @@ export class ComplianceModule {}
 export class CommunityModule {}
 
 /** A2 dashboards, H1 approvals inbox, scheduled jobs */
-@Module({ imports: [WorkforceModule, EmployeesModule], controllers: [DashboardController], providers: [SchedulerService] })
+@Module({ imports: [WorkforceModule, EmployeesModule, PayrollModule], controllers: [DashboardController], providers: [SchedulerService] })
 export class DashboardModule {}
 
 export const FEATURE_MODULES = [
