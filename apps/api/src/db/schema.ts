@@ -1194,6 +1194,8 @@ export const kpiSubmissions = pgTable('kpi_submissions', {
   notes: text('notes'),
   /** Proof of the work done (reports, screenshots…), up to 5 files. */
   fileIds: jsonb('file_ids').$type<string[]>().notNull().default([]),
+  /** Optional evidence link (Google Sheets, Excel online…), http/https only. Visible to the same people as the files. */
+  evidenceUrl: text('evidence_url'),
   tlRemarks: text('tl_remarks'),
   hrRemarks: text('hr_remarks'),
   ...approvalColumns(),
