@@ -50,7 +50,7 @@ export class PayslipDeliveryService implements OnApplicationBootstrap {
   }
 
   /** Company name, logo, currency and time zone from Company Settings, plus the saved slip design. */
-  async branding(): Promise<{ name: string; currency: string; timezone: string; template: PayslipTemplate; logo: { buffer: Buffer; mimeType: string } | null }> {
+  async branding(): Promise<{ name: string; currency: string; timezone: string; template: PayslipTemplate; logo: { buffer: Buffer; mimeType: string } | null; website: string | null }> {
     const [t] = await this.db.tx.select().from(tenants).where(eq(tenants.id, this.tenantId()));
     if (!t) throw new Error('Company not found');
     let logo: { buffer: Buffer; mimeType: string } | null = null;
@@ -62,7 +62,7 @@ export class PayslipDeliveryService implements OnApplicationBootstrap {
         this.logger.warn(`Company logo unavailable for salary slips: ${(e as Error).message}`);
       }
     }
-    return { name: t.name, currency: t.currency, timezone: t.timezone, template: payslipTemplate(t.settings.payslipTemplate), logo };
+    return { name: t.name, currency: t.currency, timezone: t.timezone, template: payslipTemplate(t.settings.payslipTemplate), logo, website: t.settings.companyWebsite || null };
   }
 
   /** PDF data for one payslip (employee details come from the snapshot taken when payroll was calculated). */
@@ -82,6 +82,7 @@ export class PayslipDeliveryService implements OnApplicationBootstrap {
       net: p.net,
       template,
       logo: b.logo,
+      website: b.website,
       generatedOn: localDate(new Date(), b.timezone),
     };
   }

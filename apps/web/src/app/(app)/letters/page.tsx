@@ -1,6 +1,6 @@
 'use client';
 
-import { LETTER_CATEGORIES, LETTER_CATEGORY_LABELS, PERMISSIONS as P, letterPlaceholders, letterTemplateSchema, type LetterCategory } from '@hrms/shared';
+import { LETTER_CATEGORIES, LETTER_CATEGORY_LABELS, PERMISSIONS as P, letterFieldInfo, letterPlaceholders, letterTemplateSchema, type LetterCategory } from '@hrms/shared';
 import { Eye, FileSignature, Mail, Plus, RotateCcw, Send } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -34,6 +34,32 @@ const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
 
 /* ---------------- Issue a letter ---------------- */
 
+/**
+ * One [Placeholder] on the issue form: a date picker for dates, a month picker, a number box, a list for either/or
+ * fields, or text. Every field is required (marked *); the note under it says what it is for.
+ */
+function LetterField({ name, value, auto, error, onChange }: { name: string; value: string; auto: boolean; error?: string; onChange: (v: string) => void }) {
+  const info = letterFieldInfo(name);
+  const hint = auto ? `${info.hint} Filled in automatically; you can change it.` : info.hint;
+  return (
+    <Field label={name} required hint={hint} error={error} className={info.kind === 'longtext' ? 'sm:col-span-2 lg:col-span-3' : undefined}>
+      {(a) =>
+        info.kind === 'date' ? <Input {...a} type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''} onChange={(e) => onChange(e.target.value)} />
+        : info.kind === 'month' ? <Input {...a} type="month" value={/^\d{4}-\d{2}$/.test(value) ? value : ''} onChange={(e) => onChange(e.target.value)} />
+        : info.kind === 'number' ? <Input {...a} type="number" min={0} step="any" inputMode="numeric" placeholder={info.example ? `e.g. ${info.example}` : undefined} value={value} onChange={(e) => onChange(e.target.value)} />
+        : info.kind === 'choice' && info.options ? (
+          <Select {...a} value={value} onChange={(e) => onChange(e.target.value)}>
+            <option value="">Select…</option>
+            {[...info.options, ...(value && !info.options.includes(value) ? [value] : [])].map((o) => <option key={o} value={o}>{o}</option>)}
+          </Select>
+        )
+        : info.kind === 'longtext' ? <Textarea {...a} rows={3} maxLength={2000} placeholder={info.example ? `e.g. ${info.example}` : undefined} value={value} onChange={(e) => onChange(e.target.value)} />
+        : <Input {...a} maxLength={2000} placeholder={info.example ? `e.g. ${info.example}` : undefined} value={value} onChange={(e) => onChange(e.target.value)} />
+      }
+    </Field>
+  );
+}
+
 function IssueLetter({ templates, onIssued }: { templates: Template[]; onIssued: () => void }) {
   const [templateId, setTemplateId] = useState('');
   const [employeeId, setEmployeeId] = useState('');
@@ -44,6 +70,7 @@ function IssueLetter({ templates, onIssued }: { templates: Template[]; onIssued:
   const [busy, setBusy] = useState<'preview' | 'issue' | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
+  const [invalid, setInvalid] = useState<Record<string, string>>({});
   const requestKey = useRef(newKey());
   const urlRef = useRef<string | null>(null);
   const { confirm, node } = useConfirm();
@@ -61,6 +88,7 @@ function IssueLetter({ templates, onIssued }: { templates: Template[]; onIssued:
         setTexts({ subject: d.template.subject, body: d.template.body, emailSubject: d.template.emailSubject, emailBody: d.template.emailBody });
         setValues(d.values);
         setMissing([]);
+        setInvalid({});
         setPreview(null);
         requestKey.current = newKey();
       })
@@ -89,6 +117,7 @@ function IssueLetter({ templates, onIssued }: { templates: Template[]; onIssued:
   };
 
   const issue = async () => {
+    setInvalid({});
     if (empty.length) {
       setMissing(empty);
       return toast.error(`Fill in ${empty.length} more field${empty.length === 1 ? '' : 's'} first`);
@@ -106,8 +135,9 @@ function IssueLetter({ templates, onIssued }: { templates: Template[]; onIssued:
       onIssued();
     } catch (e) {
       const err = e as ApiError;
-      const m = (err.details as { missing?: string[] } | undefined)?.missing;
-      if (m) setMissing(m);
+      const det = err.details as { missing?: string[]; invalid?: { field: string; message: string }[] } | undefined;
+      if (det?.missing) setMissing(det.missing);
+      if (det?.invalid) setInvalid(Object.fromEntries(det.invalid.map((i) => [i.field, i.message])));
       toast.error(err.message);
     } finally {
       setBusy(null);
@@ -137,9 +167,7 @@ function IssueLetter({ templates, onIssued }: { templates: Template[]; onIssued:
               {!fields.length ? <p className="text-sm text-muted-foreground">All details are complete.</p> : (
                 <FormGrid cols={3}>
                   {fields.map((f) => (
-                    <Field key={f} label={f} hint={draft.autoFilled.includes(f) ? 'Filled in automatically' : undefined} error={missing.includes(f) && !values[f]?.trim() ? 'Required' : undefined}>
-                      {(a) => <Input {...a} maxLength={2000} value={values[f] ?? ''} onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))} />}
-                    </Field>
+                    <LetterField key={f} name={f} value={values[f] ?? ''} auto={draft.autoFilled.includes(f)} error={invalid[f] ?? (missing.includes(f) && !values[f]?.trim() ? 'Required' : undefined)} onChange={(x) => setValues((v) => ({ ...v, [f]: x }))} />
                   ))}
                 </FormGrid>
               )}
@@ -282,7 +310,7 @@ export default function LettersPage() {
   if (!allowed) return <Card><EmptyState icon={FileSignature} title="Only HR, Operations and Company Admins issue letters" description="Letters issued to you are in your profile under Documents." /></Card>;
   return (
     <>
-      <PageHeader title="HR letters" description="Official letters from your company's templates: issued as PDF, filed in the employee's documents and emailed to them." />
+      <PageHeader title="HR letters" description="Official letters from your company's templates: issued as PDF, filed in the employee's documents and emailed to them. The letterhead design is under Settings → HR letters." />
       <Tabs value={tab} onValueChange={setTab} tabs={[
         { value: 'issue', label: 'Issue a letter', hidden: !can(P.LETTERS_ISSUE), content: templates ? <IssueLetter templates={templates} onIssued={() => { qc.invalidateQueries({ predicate: (q) => ['/letters', '/dashboard', '/compliance', '/employees'].some((k) => String(q.queryKey[0]).startsWith(k)) }); setTab('issued'); }} /> : null },
         { value: 'issued', label: 'Issued letters', hidden: !can(P.LETTERS_ISSUE), content: <Register /> },

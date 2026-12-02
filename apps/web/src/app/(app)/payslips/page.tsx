@@ -4,6 +4,7 @@ import { Download, Receipt } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PayslipView, type Payslip } from '@/components/payslip-view';
+import { StatementPanel } from '@/components/finance';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, LoadingRows, PageHeader, Skeleton } from '@/components/ui/display';
 import { Dialog } from '@/components/ui/overlay';
@@ -39,6 +40,11 @@ export default function PayslipsPage() {
           ]} />
         )}
       </Card>
+      {/* Own figures only: the API answers /finance/me with the signed-in employee's records. */}
+      <section aria-labelledby="statement-heading" className="mt-8">
+        <h2 id="statement-heading" className="mb-3 text-lg font-semibold">My financial statement</h2>
+        <StatementPanel self />
+      </section>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)} title="Salary slip" size="lg">
         {slip ? <PayslipView slip={slip} currency={currency} /> : <Skeleton className="h-64" />}
       </Dialog>

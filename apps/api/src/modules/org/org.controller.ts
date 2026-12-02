@@ -140,6 +140,8 @@ export class OrgController {
         headEmployeeId: departments.headEmployeeId,
         headName: employees.fullName,
         foodAllowanceEnabled: departments.foodAllowanceEnabled,
+        medicalAllowanceEnabled: departments.medicalAllowanceEnabled,
+        medicalAllowanceAmount: departments.medicalAllowanceAmount,
         paidOvertimeEnabled: departments.paidOvertimeEnabled,
         workScheduleId: departments.workScheduleId,
         isActive: departments.isActive,

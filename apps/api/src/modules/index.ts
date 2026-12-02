@@ -26,6 +26,8 @@ import { OrgController } from './org/org.controller';
 import { PayrollController } from './payroll/payroll.controller';
 import { PayrollService } from './payroll/payroll.service';
 import { PayslipDeliveryService } from './payroll/payslip-delivery.service';
+import { FinanceController } from './finance/finance.controller';
+import { FinanceService } from './finance/finance.service';
 import { PerformanceController } from './performance/performance.controller';
 import { SurveysController } from './performance/surveys.controller';
 import { SalesController } from './performance/sales.controller';
@@ -50,7 +52,7 @@ export class EmployeesModule {}
 export class WorkforceModule {}
 
 /** Part D – payroll */
-@Module({ imports: [WorkforceModule], controllers: [PayrollController], providers: [PayrollService, PayslipDeliveryService], exports: [PayslipDeliveryService] })
+@Module({ imports: [WorkforceModule], controllers: [PayrollController, FinanceController], providers: [PayrollService, PayslipDeliveryService, FinanceService], exports: [PayslipDeliveryService, FinanceService] })
 export class PayrollModule {}
 
 /** Part E – performance */

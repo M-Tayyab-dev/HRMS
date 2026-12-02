@@ -3,7 +3,11 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   PERMISSIONS as P,
   decision,
-  foodAllowanceRuleSchema,
+  allowanceSettings,
+  allowanceSettingsSchema,
+  departmentMedicalAllowanceSchema,
+  type AllowanceSettings,
+  type DepartmentMedicalAllowanceInput,
   loanDecisionSchema,
   loanRepaymentSchema,
   loanRequestSchema,
@@ -39,7 +43,6 @@ import { DbService } from '../../db/db.service';
 import {
   departments,
   employees,
-  foodAllowanceRules,
   loanRepayments,
   loans,
   medicalClaims,
@@ -426,6 +429,7 @@ export class PayrollController {
       net: 145700,
       template: body.template,
       logo: b.logo,
+      website: b.website,
       sample: true,
       generatedOn: todayIn(b.timezone),
     });
@@ -609,26 +613,47 @@ export class PayrollController {
     return { id, status: wf.status };
   }
 
-  /* ---------------- Food allowance (D4) ---------------- */
+  /* ---------------- Allowances (D4) ---------------- */
 
-  @Get('food-rules')
-  async foodRules() {
-    const depts = await this.db.tx.select().from(departments).orderBy(asc(departments.name));
-    const rules = await this.db.tx.select().from(foodAllowanceRules);
-    return depts.map((d) => ({ departmentId: d.id, departmentName: d.name, enabled: d.foodAllowanceEnabled, rule: rules.find((r) => r.departmentId === d.id) ?? null }));
+  /**
+   * Food and travel: one company-wide setting for every eligible employee (office days only).
+   * Medical allowance: a fixed monthly amount switched on per department. Changes apply from the next payroll run.
+   */
+  @Get('allowances')
+  @RequireAny(P.FOOD_ALLOWANCE_MANAGE, P.PAYROLL_READ_ALL)
+  async allowances() {
+    const t = await tenantInfo(this.db.tx);
+    const depts = await this.db.tx
+      .select({ id: departments.id, name: departments.name, isActive: departments.isActive, enabled: departments.medicalAllowanceEnabled, monthlyAmount: departments.medicalAllowanceAmount, minServiceMonths: departments.medicalAllowanceMinMonths })
+      .from(departments)
+      .orderBy(asc(departments.name));
+    const [{ remote }] = (await this.db.tx.select({ remote: sql<number>`count(*) filter (where ${employees.workArrangement} = 'REMOTE' and ${employees.employmentStatus} = 'ACTIVE')::int` }).from(employees)) as [{ remote: number }];
+    return { ...allowanceSettings(t.settings.allowances), medical: depts, remoteEmployees: remote };
   }
 
-  @Put('food-rules')
+  @Put('allowances')
   @RequireAny(P.FOOD_ALLOWANCE_MANAGE)
-  @Audit('food_allowance.rule_saved', 'food_allowance_rule')
-  async saveFoodRule(@Body(zp(foodAllowanceRuleSchema)) body: z.infer<typeof foodAllowanceRuleSchema>) {
+  @Audit('allowances.updated', 'tenant')
+  async saveAllowances(@Body(zp(allowanceSettingsSchema)) body: AllowanceSettings) {
     const tx = this.db.tx;
-    const values = { dailyAmount: body.dailyAmount, minWorkedMinutes: body.minWorkedMinutes, excludeWorkFromHome: body.excludeWorkFromHome, excludeEarlyLeave: body.excludeEarlyLeave, isActive: body.isActive };
-    await tx
-      .insert(foodAllowanceRules)
-      .values({ tenantId: currentUser().tenantId, departmentId: body.departmentId, ...values })
-      .onConflictDoUpdate({ target: foodAllowanceRules.departmentId, set: values });
-    await tx.update(departments).set({ foodAllowanceEnabled: body.isActive }).where(eq(departments.id, body.departmentId));
-    return { ok: true };
+    const t = await tenantInfo(tx);
+    await tx.update(tenants).set({ settings: { ...t.settings, allowances: body } }).where(eq(tenants.id, t.id));
+    return this.allowances();
+  }
+
+  @Put('allowances/medical')
+  @RequireAny(P.FOOD_ALLOWANCE_MANAGE)
+  @Audit('allowances.medical_updated', 'department')
+  async saveMedicalAllowance(@Body(zp(departmentMedicalAllowanceSchema)) body: DepartmentMedicalAllowanceInput) {
+    if (body.enabled && !(body.monthlyAmount > 0)) throw badRequest('Enter the monthly medical allowance amount', 'AMOUNT_REQUIRED');
+    one(
+      await this.db.tx
+        .update(departments)
+        .set({ medicalAllowanceEnabled: body.enabled, medicalAllowanceAmount: body.monthlyAmount, medicalAllowanceMinMonths: body.minServiceMonths })
+        .where(eq(departments.id, body.departmentId))
+        .returning({ id: departments.id }),
+      'Department',
+    );
+    return this.allowances();
   }
 }

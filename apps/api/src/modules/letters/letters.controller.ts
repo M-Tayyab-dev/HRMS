@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
-import { PERMISSIONS as P, issueLetterSchema, letterPreviewSchema, letterTemplateSchema, type IssueLetterInput, type LetterTemplateInput } from '@hrms/shared';
+import { PERMISSIONS as P, issueLetterSchema, letterDesignPreviewSchema, letterDesignSchema, letterPreviewSchema, letterTemplateSchema, type IssueLetterInput, type LetterDesign, type LetterTemplateInput } from '@hrms/shared';
 import { z } from 'zod';
 import { Audit, RequireAny, RequireModule } from '../../common/decorators';
 import { zp } from '../../common/zod.pipe';
@@ -50,6 +50,27 @@ export class LettersController {
   @Audit('letter.template_deleted', 'letter_template')
   deleteTemplate(@Param('id', ParseUUIDPipe) id: string) {
     return this.svc.deleteTemplate(id);
+  }
+
+  /** Letterhead design used for every new letter PDF (Settings → HR letters). */
+  @Get('design')
+  @RequireAny(P.LETTERS_ISSUE, P.LETTERS_TEMPLATES_MANAGE, P.TENANT_SETTINGS)
+  design() {
+    return this.svc.design();
+  }
+
+  @Put('design')
+  @RequireAny(P.LETTERS_TEMPLATES_MANAGE, P.TENANT_SETTINGS)
+  @Audit('letter.design_updated', 'tenant')
+  saveDesign(@Body(zp(letterDesignSchema)) body: LetterDesign) {
+    return this.svc.saveDesign(body);
+  }
+
+  @Post('design/preview')
+  @RequireAny(P.LETTERS_TEMPLATES_MANAGE, P.TENANT_SETTINGS)
+  async previewDesign(@Body(zp(letterDesignPreviewSchema)) body: { design: LetterDesign }) {
+    const pdf = await this.svc.previewDesign(body.design);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: 'inline; filename="letter-design-preview.pdf"' });
   }
 
   /** Template + employee: texts with everything known filled in, and the fields still to complete. */

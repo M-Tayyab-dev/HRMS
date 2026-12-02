@@ -61,6 +61,10 @@ export const PERMISSIONS = {
   LOANS_MANAGE: 'loans.manage',
   MEDICAL_MANAGE: 'medical.manage',
   FOOD_ALLOWANCE_MANAGE: 'food_allowance.manage',
+  /** Company financial reports: payroll costs, allowances, claims, loans, deductions, revenue and net income. */
+  FINANCE_READ: 'finance.read',
+  /** Record other company income and expenses. */
+  FINANCE_MANAGE: 'finance.manage',
 
   // Performance (E)
   KPI_APPROVE_TL: 'kpi.approve.tl',
@@ -110,7 +114,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     P.ATTENDANCE_READ_ALL, P.ATTENDANCE_MANAGE, P.ATTENDANCE_CORRECTION_APPROVE_HR,
     P.COMPENSATION_APPROVE_HR, P.LEAVE_APPROVE_HR, P.LEAVE_MANAGE, P.HOLIDAYS_MANAGE, P.CALENDAR_MANAGE,
     P.PAYROLL_READ_ALL, P.PAYROLL_PROCESS, P.PAYROLL_APPROVE_HR, P.LOANS_MANAGE, P.MEDICAL_MANAGE,
-    P.FOOD_ALLOWANCE_MANAGE,
+    P.FOOD_ALLOWANCE_MANAGE, P.FINANCE_READ,
     P.KPI_APPROVE_HR, P.KPI_TARGETS_MANAGE, P.INCENTIVES_MANAGE,
     P.POLICIES_MANAGE, P.GUIDELINES_MANAGE, P.COMPLAINTS_MANAGE, P.QUERIES_READ_ALL, P.SURVEYS_MANAGE,
     P.COMMUNITY_MODERATE, P.COMMUNITY_POSTING_MANAGE, P.ANNOUNCEMENTS_PUBLISH,
@@ -120,7 +124,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   OPERATIONS: [
     P.USERS_MANAGE_ACCESS, P.EMPLOYEES_READ_ALL, P.HEADCOUNT_READ, P.DIRECTORY_SETTINGS,
     P.ATTENDANCE_READ_ALL, P.ATTENDANCE_MANAGE,
-    P.PAYROLL_READ_ALL, P.PAYROLL_PROCESS, P.PAYROLL_APPROVE_OPS, P.LOANS_MANAGE, P.FOOD_ALLOWANCE_MANAGE,
+    P.PAYROLL_READ_ALL, P.PAYROLL_PROCESS, P.PAYROLL_APPROVE_OPS, P.LOANS_MANAGE, P.FOOD_ALLOWANCE_MANAGE, P.FINANCE_READ, P.FINANCE_MANAGE,
     P.COMMUNITY_POSTING_MANAGE, P.LETTERS_ISSUE, P.LETTERS_TEMPLATES_MANAGE, P.REPORTS_READ,
   ],
   TEAM_LEAD: [
@@ -182,7 +186,9 @@ export const PERMISSION_INFO: Record<Permission, { group: string; label: string;
   'payroll.approve.ops': { group: 'Payroll', label: 'Approve payroll (Operations)', description: 'Final approval before salary slips are released.' },
   'loans.manage': { group: 'Payroll', label: 'Manage loans', description: 'Record loans, approve loan requests and log repayments.' },
   'medical.manage': { group: 'Payroll', label: 'Manage medical claims', description: 'Review and approve medical claims.' },
-  'food_allowance.manage': { group: 'Payroll', label: 'Food allowance rules', description: 'Set food allowance amount and required hours per department.' },
+  'food_allowance.manage': { group: 'Payroll', label: 'Allowance settings', description: 'Set the company-wide food and travel allowances and the medical allowance per department.' },
+  'finance.read': { group: 'Payroll', label: 'View financial reports', description: 'See payroll costs, allowances, medical claims, loans, deductions, revenue and net income for the whole company.' },
+  'finance.manage': { group: 'Payroll', label: 'Record company income & expenses', description: 'Add or remove other company income and expense entries used in the financial reports.' },
 
   'kpi.approve.tl': { group: 'Performance', label: 'Review KPIs (Team Lead)', description: 'Review team KPI submissions and add remarks.' },
   'kpi.approve.hr': { group: 'Performance', label: 'Approve KPIs (HR)', description: 'Final approval of KPI submissions.' },

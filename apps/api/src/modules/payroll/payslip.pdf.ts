@@ -22,6 +22,8 @@ export interface PayslipPdfData {
   sample?: boolean;
   /** When the PDF was generated, in the company's time zone (printed in the footer). */
   generatedOn?: string;
+  /** Official company website from Company Settings: a clickable link in the footer. */
+  website?: string | null;
 }
 
 const fmt = (n: number, cur: string) => `${cur} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -175,7 +177,11 @@ export function renderPayslipPdf(d: PayslipPdfData): Promise<Buffer> {
       doc.fillColor(muted).fontSize(8.5).text(t.signatureLabel, 48 + W - 180, sy + 5, { width: 180, align: 'center' });
     }
     const footer = [t.footerText, d.generatedOn ? `Generated on ${d.generatedOn}` : ''].filter(Boolean).join('  ·  ');
-    if (footer) doc.fillColor(muted).fontSize(8).text(footer, 48, doc.page.height - 70, { width: W, align: 'center' });
+    if (footer) doc.fillColor(muted).font(regular).fontSize(8).text(footer, 48, doc.page.height - 70, { width: W, align: 'center' });
+    // Company website: the full address is printed (readable on paper) and is a clickable link in the PDF.
+    if (d.website && /^https?:\/\//i.test(d.website)) {
+      doc.fillColor(brand).font(regular).fontSize(8.5).text(d.website.replace(/\/$/, ''), 48, doc.page.height - 58, { width: W, align: 'center', link: d.website, underline: true, lineBreak: false });
+    }
     if (d.sample) {
       doc.save();
       doc.rotate(-30, { origin: [doc.page.width / 2, doc.page.height / 2] });

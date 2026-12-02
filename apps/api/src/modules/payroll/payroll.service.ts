@@ -10,7 +10,6 @@ import {
   compensationRequests,
   departments,
   employees,
-  foodAllowanceRules,
   holidays,
   incentives,
   levels,
@@ -25,6 +24,7 @@ import {
 import { AttendanceService } from '../attendance/attendance.service';
 import { scheduledNetMinutes } from '../attendance/attendance.logic';
 import { calcPayslip } from './payroll.logic';
+import { allowanceSettings, serviceMonths } from '@hrms/shared';
 
 @Injectable()
 export class PayrollService {
@@ -50,7 +50,15 @@ export class PayrollService {
     const today = todayIn(t.timezone);
 
     const emps = await tx
-      .select({ e: employees, departmentName: departments.name, levelCode: levels.code, levelTitle: levels.title, foodEnabled: departments.foodAllowanceEnabled })
+      .select({
+        e: employees,
+        departmentName: departments.name,
+        levelCode: levels.code,
+        levelTitle: levels.title,
+        medEnabled: departments.medicalAllowanceEnabled,
+        medAmount: departments.medicalAllowanceAmount,
+        medMinMonths: departments.medicalAllowanceMinMonths,
+      })
       .from(employees)
       .innerJoin(departments, eq(departments.id, employees.departmentId))
       .innerJoin(levels, eq(levels.id, employees.levelId))
@@ -58,12 +66,13 @@ export class PayrollService {
 
     const existing = await tx.select().from(payslips).where(eq(payslips.payrollRunId, runId));
     const comps = await tx.select().from(salaryComponents).where(eq(salaryComponents.isActive, true));
-    const rules = await tx.select().from(foodAllowanceRules).where(eq(foodAllowanceRules.isActive, true));
+    // D4: one company-wide food and travel allowance (office days only).
+    const allowances = allowanceSettings(t.settings.allowances);
     const hols = await tx.select().from(holidays).where(and(gte(holidays.date, from), lte(holidays.date, to)));
 
     let totalGross = 0;
     let totalNet = 0;
-    for (const { e, departmentName, levelCode, levelTitle, foodEnabled } of emps) {
+    for (const { e, departmentName, levelCode, levelTitle, medEnabled, medAmount, medMinMonths } of emps) {
       const schedule = await this.attendance.scheduleFor(e.id);
       const dayNet = scheduledNetMinutes(schedule);
       const holidaySet = new Set(hols.filter((h) => !h.departmentId || h.departmentId === e.departmentId).map((h) => h.date));
@@ -95,7 +104,8 @@ export class PayrollService {
       }
 
       const myComps = comps.filter((c) => (!c.employeeId && !c.departmentId) || c.employeeId === e.id || (!c.employeeId && c.departmentId === e.departmentId));
-      const rule = foodEnabled ? rules.find((r) => r.departmentId === e.departmentId) : undefined;
+      // Medical allowance: the department offers it and the person has the required months of service by month end.
+      const medicalAllowance = medEnabled && medAmount > 0 && serviceMonths(e.joiningDate, to) >= medMinMonths ? medAmount : 0;
       const paidOt = await tx
         .select({ m: sql<number>`coalesce(sum(${compensationRequests.minutes}), 0)::int` })
         .from(compensationRequests)
@@ -121,7 +131,8 @@ export class PayrollService {
         payableMinutes: payable,
         workingHoursBased: t.settings.payrollWorkingHoursBased,
         components: myComps,
-        food: rule ? { rule, days } : null,
+        dailyAllowances: { food: allowances.food, travel: allowances.travel, days, remote: e.workArrangement === 'REMOTE' },
+        medicalAllowance,
         paidOvertimeMinutes: paidOt[0]?.m ?? 0,
         incentives: incs.map((i) => ({ id: i.id, amount: i.amount, label: `Incentive (${i.period})` })),
         medical: meds.map((m) => ({ id: m.id, amount: m.approvedAmount ?? m.amount })),
@@ -133,12 +144,15 @@ export class PayrollService {
         fullName: e.fullName,
         designation: e.designation,
         departmentName,
+        departmentId: e.departmentId,
         level: `${levelCode} – ${levelTitle}`,
         joiningDate: e.joiningDate, // CNIC deliberately not copied into payslips (SEC-05)
         lateMinutes: days.reduce((a, d) => a + d.lateMinutes, 0), // ATT-03: monthly late total
         workingDays: workingDays.length,
         employedDays: employedDays.length,
         foodDays: r.foodDays,
+        travelDays: r.travelDays,
+        workArrangement: e.workArrangement,
         loanDeductions: r.loanDeductions,
         incentiveIds: incs.map((i) => i.id),
         medicalClaimIds: meds.map((m) => m.id),

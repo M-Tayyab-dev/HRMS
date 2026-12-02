@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BLOOD_GROUPS, EMPLOYMENT_STATUSES, HIERARCHY_TIERS, DOC_CATEGORIES } from '../enums';
+import { WORK_ARRANGEMENTS } from './finance';
 import { ROLES } from '../permissions';
 import { cnic, isoDate, money, optionalText, password, phone, trimmed, uuid } from './common';
 import { socialLinksSchema } from './profile';
@@ -38,6 +39,8 @@ export const employeeSchema = selfProfileSchema.extend({
   hierarchyTier: z.enum(HIERARCHY_TIERS).default('MEMBER'),
   /** D3: whether this person may claim medical expenses. */
   medicalEligible: z.boolean().optional(),
+  /** Office or remote. Remote employees never get food or travel allowance. */
+  workArrangement: z.enum(WORK_ARRANGEMENTS).optional(),
   workScheduleId: uuid.nullable().optional(),
   /** Number of dependents: HR / Company Admin only. */
   dependents: z.coerce.number().int().min(0, 'Cannot be negative').max(50).optional(),

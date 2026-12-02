@@ -1,4 +1,4 @@
-import { DEFAULT_LETTER_TEMPLATES, DEFAULT_ROLE_PERMISSIONS, MODULES, PERMISSIONS as P, autoLetterValues, fillPlaceholders, issueLetterSchema, letterPlaceholders, letterTemplateSchema, permissionAllowed } from '@hrms/shared';
+import { DEFAULT_LETTER_DESIGN, DEFAULT_LETTER_TEMPLATES, DEFAULT_ROLE_PERMISSIONS, formatLetterDate, letterDesign, letterFieldInfo, prepareLetterValues, MODULES, PERMISSIONS as P, autoLetterValues, fillPlaceholders, issueLetterSchema, letterPlaceholders, letterTemplateSchema, permissionAllowed } from '@hrms/shared';
 import { renderLetterPdf } from './letter.pdf';
 
 describe('HR letter library', () => {
@@ -83,5 +83,43 @@ describe('letter PDF', () => {
     const pdf = await renderLetterPdf({ ...base, body: long, draft: true });
     const pages = (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
     expect(pages).toBeGreaterThan(2);
+  });
+});
+
+describe('issue form fields', () => {
+  const all = [...new Set(DEFAULT_LETTER_TEMPLATES.flatMap((t) => letterPlaceholders(t.subject, t.body, t.emailSubject, t.emailBody)))];
+  it('every placeholder in the 25 letters has its own explanation', () => {
+    expect(all.length).toBeGreaterThan(100);
+    for (const p of all) expect(letterFieldInfo(p).hint).not.toMatch(/^Text for/);
+  });
+  it('dates and deadlines use a date picker; plural "dates" and free text stay text', () => {
+    for (const p of ['Effective Date', 'Deadline', 'Acceptance Deadline', 'Joining Date', 'Issue Date', 'Termination Date']) expect(letterFieldInfo(p).kind).toBe('date');
+    for (const p of ['Requested Dates', 'Incident Date(s)', 'Payment Date or Timeline', 'Review Dates']) expect(letterFieldInfo(p).kind).toBe('text');
+    expect(letterFieldInfo('Payroll Month').kind).toBe('month');
+    expect(letterFieldInfo('Notice Days').kind).toBe('number');
+    expect(letterFieldInfo('First or Final')).toMatchObject({ kind: 'choice', options: ['first', 'final'] });
+    expect(letterFieldInfo('My Custom Start Date').kind).toBe('date');
+  });
+  it('dates must be real dates and are printed in full', () => {
+    const r = prepareLetterValues({ 'Effective Date': '2026-12-02', Deadline: 'Dec 2', 'Review Date': '2026-02-30', 'Payroll Month': '2026-11', 'Notice Days': '30', 'Number of Days': 'three', Issue: 'late arrivals' });
+    expect(r.values).toMatchObject({ 'Effective Date': '2 December 2026', 'Payroll Month': 'November 2026', 'Notice Days': '30', Issue: 'late arrivals' });
+    expect(r.invalid.map((i) => i.field).sort()).toEqual(['Deadline', 'Number of Days', 'Review Date']);
+    expect(formatLetterDate('2025-03-02')).toBe('2 March 2025');
+  });
+});
+
+describe('letter design', () => {
+  it('defaults, and falls back for invalid settings', () => {
+    expect(letterDesign(null)).toEqual(DEFAULT_LETTER_DESIGN);
+    expect(letterDesign(null, '#0f766e').brandColor).toBe('#0f766e');
+    expect(letterDesign({ brandColor: 'red' })).toEqual(DEFAULT_LETTER_DESIGN);
+  });
+  it.each([
+    ['default', DEFAULT_LETTER_DESIGN],
+    ['serif, logo right, header and footer, signature line, no reference', { ...DEFAULT_LETTER_DESIGN, font: 'Times-Roman' as const, logoPosition: 'RIGHT' as const, headerText: 'Gulberg III, Lahore', footerText: 'www.ecomalign.com', signatureLine: true, showReference: false }],
+    ['no logo', { ...DEFAULT_LETTER_DESIGN, logoPosition: 'NONE' as const }],
+  ])('renders the letterhead: %s', async (_n, design) => {
+    const pdf = await renderLetterPdf({ company: 'Ecomalign', referenceNo: 'LTR-2026-0001', issueDate: '2 December 2026', recipientName: 'Ayesha Khan', employeeCode: 'EMP-1', subject: 'Test', body: 'Dear Ayesha,\n\nHello.', senderName: 'Moon Arif', senderTitle: 'HR', design });
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
   });
 });

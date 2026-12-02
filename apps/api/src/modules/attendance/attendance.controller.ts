@@ -17,6 +17,7 @@ import {
   overtimeDecisionSchema,
   type DecisionInput,
   type PunchType,
+  allowanceSettings,
 } from '@hrms/shared';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -40,12 +41,11 @@ import {
   deviceSerials,
   departments,
   employees,
-  foodAllowanceRules,
   heldPunches,
   overtimeRecords,
   wfhRequests,
 } from '../../db/schema';
-import { foodEligibleDays } from '../payroll/payroll.logic';
+import { officeAllowanceDays } from '../payroll/payroll.logic';
 import { AttendanceService } from './attendance.service';
 import { scheduledNetMinutes } from './attendance.logic';
 import { ONLINE_WINDOW_MS } from './biometric';
@@ -429,11 +429,10 @@ export class AttendanceController {
     const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, x) => a + x, 0) / xs.length) : null);
     const avgIn = avg(withIn.map((d) => localMinutes(d.checkIn!, t.timezone)));
 
-    const [emp] = await tx.select({ departmentId: employees.departmentId }).from(employees).where(eq(employees.id, employeeId));
-    const [rule] = emp
-      ? await tx.select().from(foodAllowanceRules).innerJoin(departments, eq(departments.id, foodAllowanceRules.departmentId)).where(and(eq(foodAllowanceRules.departmentId, emp.departmentId), eq(foodAllowanceRules.isActive, true), eq(departments.foodAllowanceEnabled, true)))
-      : [];
-    const foodDays = rule ? foodEligibleDays(rule.food_allowance_rules, days) : null;
+    // D4: company-wide food allowance, office days only (remote employees and work-from-home days never count).
+    const [emp] = await tx.select({ workArrangement: employees.workArrangement }).from(employees).where(eq(employees.id, employeeId));
+    const food = allowanceSettings(t.settings.allowances).food;
+    const foodDays = emp && food.enabled ? officeAllowanceDays(food, days, emp.workArrangement === 'REMOTE') : null;
 
     // 6-month trend ending at the selected month.
     const [y, m] = month.split('-').map(Number) as [number, number];
