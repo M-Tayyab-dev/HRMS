@@ -72,6 +72,8 @@ export interface TenantSettings {
   allowances?: Record<string, unknown>;
   /** Official company website, linked on salary slips. */
   companyWebsite?: string;
+  /** HR letter letterhead design (LetterDesign in @hrms/shared). */
+  letterDesign?: Record<string, unknown>;
 }
 
 export const DEFAULT_TENANT_SETTINGS: TenantSettings = {

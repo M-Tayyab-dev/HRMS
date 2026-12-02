@@ -22,6 +22,7 @@ import { DeleteButton } from '@/components/delete-button';
 import { IdCard } from '@/components/id-card';
 import { PayslipSettingsPanel } from '@/components/payslip-settings';
 import { AllowancesPanel } from '@/components/allowances-settings';
+import { LetterDesignPanel } from '@/components/letter-design-settings';
 import { todayLocal } from '@/lib/format';
 
 interface S { name: string; slug: string; timezone: string; currency: string; settings: { companyWebsite?: string; directoryShowJoinDate: boolean; directoryShowPhone?: boolean; sessionIdleMinutes?: number; medicalAnnualLimit: number; overtimeThresholdMinutes: number; payrollWorkingHoursBased: boolean; birthdayPostTitle?: string; birthdayPostBody?: string; idCard?: Partial<IdCardTemplate> } }
@@ -293,6 +294,7 @@ export default function SettingsPage() {
         { value: 'schedules', label: 'Working hours', hidden: !can(P.ATTENDANCE_MANAGE), content: <Schedules /> },
         { value: 'id-card', label: 'ID card', hidden: !can(P.TENANT_SETTINGS), content: <IdCardSettings /> },
         { value: 'allowances', label: 'Allowances', hidden: !can(P.FOOD_ALLOWANCE_MANAGE) || !hasModule('PAYROLL'), content: <AllowancesPanel /> },
+        { value: 'hr-letters', label: 'HR letters', hidden: !can(P.TENANT_SETTINGS, P.LETTERS_TEMPLATES_MANAGE) || !hasModule('HR_LETTERS'), content: <LetterDesignPanel /> },
         { value: 'salary-slip', label: 'Salary slip', hidden: !can(P.TENANT_SETTINGS, P.PAYROLL_PROCESS) || !hasModule('PAYROLL'), content: <PayslipSettingsPanel /> },
         { value: 'community', label: 'Community', hidden: !can(P.TENANT_SETTINGS) || !hasModule('COMMUNITY'), content: <BirthdayTemplate /> },
       ]} />

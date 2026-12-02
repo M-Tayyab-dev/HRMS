@@ -4,10 +4,14 @@ import {
   PERMISSIONS as P,
   ROLE_LABELS,
   autoLetterValues,
+  formatLetterDate,
+  letterDesign,
+  prepareLetterValues,
   fillPlaceholders,
   letterPlaceholders,
   payslipTemplate,
   type IssueLetterInput,
+  type LetterDesign,
   type LetterTemplateInput,
 } from '@hrms/shared';
 import { and, asc, desc, eq, ilike, isNotNull, or, sql, type SQL } from 'drizzle-orm';
@@ -16,6 +20,7 @@ import { z } from 'zod';
 import { currentUser } from '../../common/context';
 import { badRequest, forbidden, notFound } from '../../common/errors';
 import { like, one } from '../../common/util';
+import { todayIn } from '../../common/tz';
 import { JobsService } from '../../core/jobs.service';
 import { MailService } from '../../core/mail.service';
 import { NotificationsService } from '../../core/notifications.service';
@@ -129,12 +134,12 @@ export class LettersService implements OnApplicationBootstrap {
       .where(eq(employees.id, employeeId));
     if (!e || !t) throw notFound('Employee');
     const [me] = u.employeeId ? await tx.select({ name: issuer.fullName, title: issuer.designation }).from(issuer).where(eq(issuer.id, u.employeeId)) : [];
-    const fmt = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null);
-    const issueDate = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: t.timezone });
+    // Dates are handed to the form as YYYY-MM-DD (date pickers) and formatted when the letter is composed.
+    const issueDate = todayIn(t.timezone);
     const senderTitle = me?.title ?? (u.roles.includes('SUPER_ADMIN') ? ROLE_LABELS.SUPER_ADMIN : u.roles.includes('HR') ? 'Human Resources' : u.roles.includes('OPERATIONS') ? 'Operations' : '');
     const values = autoLetterValues({
       company: { name: t.name },
-      employee: { fullName: e.fullName, employeeCode: e.employeeCode, email: e.email, designation: e.designation, departmentName: e.departmentName, joiningDate: fmt(e.joiningDate), exitDate: fmt(e.exitDate), managerName: e.managerName },
+      employee: { fullName: e.fullName, employeeCode: e.employeeCode, email: e.email, designation: e.designation, departmentName: e.departmentName, joiningDate: e.joiningDate, exitDate: e.exitDate, managerName: e.managerName },
       sender: { name: me?.name ?? '', title: senderTitle, email: u.email },
       templateName,
       issueDate,
@@ -166,7 +171,9 @@ export class LettersService implements OnApplicationBootstrap {
     const t = await this.template(input.templateId);
     if (!t.isActive) throw badRequest('This template is switched off', 'TEMPLATE_INACTIVE');
     const c = await this.context(input.employeeId, t.name);
-    const values = { ...c.values, ...Object.fromEntries(Object.entries(input.values).filter(([, v]) => v.trim() !== '')) };
+    const entered = { ...c.values, ...Object.fromEntries(Object.entries(input.values).filter(([, v]) => v.trim() !== '')) };
+    // Date fields must be real dates, number fields numbers; dates are printed as "1 December 2026".
+    const { values, invalid } = prepareLetterValues(entered);
     const out = {
       subject: fillPlaceholders(input.subject, values),
       body: fillPlaceholders(input.body, values),
@@ -175,10 +182,11 @@ export class LettersService implements OnApplicationBootstrap {
     };
     const missing = letterPlaceholders(out.subject, out.body, out.emailSubject, out.emailBody);
     const sender = { name: values['Sender Name'] ?? c.sender.name, title: values['Sender Title'] ?? c.sender.title };
-    return { t, c, values, out, missing, sender };
+    const issueDate = values['Issue Date'] ?? formatLetterDate(c.issueDate);
+    return { t, c, values, out, missing, invalid, sender, issueDate };
   }
 
-  private async branding(tenant: { name: string; logoFileId: string | null; settings: { payslipTemplate?: Record<string, unknown> } }) {
+  private async branding(tenant: { name: string; logoFileId: string | null; settings: { payslipTemplate?: Record<string, unknown>; letterDesign?: Record<string, unknown> } }) {
     let logo: LetterPdfData['logo'] = null;
     if (tenant.logoFileId) {
       try {
@@ -188,14 +196,38 @@ export class LettersService implements OnApplicationBootstrap {
         this.logger.warn(`Company logo unavailable for letters: ${(e as Error).message}`);
       }
     }
-    return { logo, brandColor: payslipTemplate(tenant.settings.payslipTemplate).primaryColor };
+    // Settings → HR letters design; until it's saved, the salary slip brand colour keeps letters on-brand.
+    return { logo, design: letterDesign(tenant.settings.letterDesign, payslipTemplate(tenant.settings.payslipTemplate).primaryColor) };
   }
 
   /** PDF with the current text; nothing is saved or sent. Unfilled fields stay visible as [Placeholders]. */
   async preview(input: Omit<IssueLetterInput, 'requestKey'>) {
-    const { c, out, sender } = await this.compose(input);
+    const { c, out, sender, issueDate } = await this.compose(input);
     const b = await this.branding(c.tenant);
-    return renderLetterPdf({ company: c.tenant.name, ...b, referenceNo: 'PREVIEW', issueDate: c.issueDate, recipientName: c.employee.fullName, employeeCode: c.employee.employeeCode, subject: out.subject, body: out.body, senderName: sender.name, senderTitle: sender.title, draft: true });
+    return renderLetterPdf({ company: c.tenant.name, ...b, referenceNo: 'PREVIEW', issueDate, recipientName: c.employee.fullName, employeeCode: c.employee.employeeCode, subject: out.subject, body: out.body, senderName: sender.name, senderTitle: sender.title, draft: true });
+  }
+
+  /* ---------------- Letterhead design (Settings → HR letters) ---------------- */
+
+  async design() {
+    const [t] = await this.db.tx.select({ name: tenants.name, logoFileId: tenants.logoFileId, settings: tenants.settings }).from(tenants).where(eq(tenants.id, currentUser().tenantId));
+    return (await this.branding(t!)).design;
+  }
+
+  async saveDesign(design: LetterDesign) {
+    const tx = this.db.tx;
+    const [t] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, currentUser().tenantId));
+    await tx.update(tenants).set({ settings: { ...t!.settings, letterDesign: design } }).where(eq(tenants.id, currentUser().tenantId));
+    return this.design();
+  }
+
+  /** Sample letter in the given (unsaved) design: example text, nothing stored or sent. */
+  async previewDesign(design: LetterDesign) {
+    const [t] = await this.db.tx.select({ name: tenants.name, timezone: tenants.timezone, logoFileId: tenants.logoFileId, settings: tenants.settings }).from(tenants).where(eq(tenants.id, currentUser().tenantId));
+    const b = await this.branding(t!);
+    const sample = DEFAULT_LETTER_TEMPLATES.find((x) => x.key === 'PROMOTION')!;
+    const values = { 'First Name': 'Ayesha', 'Current Designation': 'Associate Developer', 'New Designation': 'Senior Developer', 'Effective Date': '1 January 2027', 'Manager Name': 'Qasim Omer', 'New Grade': 'L4', 'Amount and Currency': 'PKR 150,000', 'Month or Year': 'month', 'Other Benefits or No Other Changes': 'no other changes', 'Goals Date': '15 January 2027' };
+    return renderLetterPdf({ company: t!.name, logo: b.logo, design, referenceNo: 'LTR-SAMPLE', issueDate: formatLetterDate(todayIn(t!.timezone)), recipientName: 'Ayesha Khan', employeeCode: 'EMP-0001', subject: fillPlaceholders(sample.subject, values), body: fillPlaceholders(sample.body, values), senderName: 'Moon Arif', senderTitle: 'HR & Operations Manager', draft: true });
   }
 
   /* ---------------- Issuing ---------------- */
@@ -211,7 +243,8 @@ export class LettersService implements OnApplicationBootstrap {
     const existing = await this.byRequestKey(input.requestKey);
     if (existing) return { ...existing, duplicate: true };
 
-    const { t, c, values, out, missing, sender } = await this.compose(input);
+    const { t, c, values, out, missing, invalid, sender, issueDate } = await this.compose(input);
+    if (invalid.length) throw new BadRequestException({ message: `Check these fields: ${invalid.map((i) => `${i.field} (${i.message.toLowerCase()})`).join(', ')}`, code: 'INVALID_FIELDS', details: { invalid } });
     if (missing.length) throw new BadRequestException({ message: `Fill in every field before issuing: ${missing.map((m) => `[${m}]`).join(', ')}`, code: 'MISSING_FIELDS', details: { missing } });
     if (!emailOk(c.employee.email)) throw badRequest(`${c.employee.fullName}'s registered email (${c.employee.email}) is not a valid address. Correct it in Edit employee first.`, 'INVALID_EMAIL');
 
@@ -224,7 +257,7 @@ export class LettersService implements OnApplicationBootstrap {
     const referenceNo = `LTR-${year}-${String(n + 1).padStart(4, '0')}`;
 
     const b = await this.branding(c.tenant);
-    const pdf = await renderLetterPdf({ company: c.tenant.name, ...b, referenceNo, issueDate: c.issueDate, recipientName: c.employee.fullName, employeeCode: c.employee.employeeCode, subject: out.subject, body: out.body, senderName: sender.name, senderTitle: sender.title });
+    const pdf = await renderLetterPdf({ company: c.tenant.name, ...b, referenceNo, issueDate, recipientName: c.employee.fullName, employeeCode: c.employee.employeeCode, subject: out.subject, body: out.body, senderName: sender.name, senderTitle: sender.title });
     const safe = t.name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
     const file = await this.storage.saveGenerated(u.tenantId, pdf, `${safe}-${referenceNo}-${c.employee.employeeCode}.pdf`, 'application/pdf');
     const [doc] = await tx
