@@ -1,6 +1,6 @@
 'use client';
 
-import { BLOOD_GROUPS, EMPLOYMENT_STATUSES, HIERARCHY_LABELS, HIERARCHY_TIERS, PERMISSIONS as P, ROLES, ROLE_LABELS, canAssignRole, formatPhoneDisplay, phoneProblem, promotionSchema, joinedLabel, type Role } from '@hrms/shared';
+import { BLOOD_GROUPS, EMPLOYMENT_STATUSES, HIERARCHY_LABELS, HIERARCHY_TIERS, PERMISSIONS as P, ROLES, ROLE_LABELS, WORK_ARRANGEMENTS, WORK_ARRANGEMENT_LABELS, canAssignRole, formatPhoneDisplay, phoneProblem, promotionSchema, joinedLabel, type Role } from '@hrms/shared';
 import { ArrowLeft, BadgeCheck, Camera, EyeOff, Info, KeyRound, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
 import Link from '@/components/ui/link';
 import { use, useEffect, useRef, useState } from 'react';
@@ -95,7 +95,7 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
         basicSalary: emp.basicSalary, joiningDate: emp.joiningDate, dateOfBirth: emp.dateOfBirth ?? '', reportingManagerId: emp.reportingManagerId ?? '',
         hierarchyTier: emp.hierarchyTier, employmentStatus: emp.employmentStatus, cnic: emp.cnic ?? '', fatherName: emp.fatherName ?? '',
         fatherCnic: emp.fatherCnic ?? '', bloodGroup: emp.bloodGroup ?? '', contactNo: emp.contactNo ?? '', emergencyContact: emp.emergencyContact ?? '',
-        medicalEligible: !!emp.medicalEligible, hidePhone: !!emp.hidePhone, dependents: emp.dependents ?? 0,
+        medicalEligible: !!emp.medicalEligible, hidePhone: !!emp.hidePhone, dependents: emp.dependents ?? 0, workArrangement: emp.workArrangement ?? 'OFFICE',
       });
     if (open) setRoles([...new Set<Role>([...((emp.roles ?? []) as Role[]), 'EMPLOYEE'])]);
   }, [open, emp]);
@@ -136,6 +136,7 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
         <Field label="Date of birth">{(a) => <Input {...a} type="date" value={s('dateOfBirth')} onChange={set('dateOfBirth')} />}</Field>
         <Field label="Status">{(a) => <Select {...a} value={s('employmentStatus')} onChange={set('employmentStatus')}>{EMPLOYMENT_STATUSES.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
         <Field label="Reporting manager">{(a) => <EmployeeSelect {...a} placeholder="None" value={s('reportingManagerId')} onChange={set('reportingManagerId')} filter={(e) => e.id !== emp.id} />}</Field>
+        <Field label="Work arrangement" hint="Remote employees get no food or travel allowance">{(a) => <Select {...a} value={s('workArrangement')} onChange={set('workArrangement')}>{WORK_ARRANGEMENTS.map((w) => <option key={w} value={w}>{WORK_ARRANGEMENT_LABELS[w]}</option>)}</Select>}</Field>
         <Field label="Hierarchy" hint="Position in the org chart">{(a) => <Select {...a} value={s('hierarchyTier')} onChange={set('hierarchyTier')}>{HIERARCHY_TIERS.map((t) => <option key={t} value={t}>{HIERARCHY_LABELS[t]}</option>)}</Select>}</Field>
         <Field label="Blood group">{(a) => <Select {...a} value={s('bloodGroup')} onChange={set('bloodGroup')}><option value="">—</option>{BLOOD_GROUPS.map((b) => <option key={b}>{b}</option>)}</Select>}</Field>
         <Field label="CNIC">{(a) => <CnicInput {...a} value={s('cnic')} onChange={set('cnic')} />}</Field>

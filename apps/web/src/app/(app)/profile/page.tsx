@@ -32,6 +32,7 @@ export interface EmployeeDetail {
   emergencyContact: string | null;
   contactNo: string | null;
   dateOfBirth: string | null;
+  workArrangement?: 'OFFICE' | 'REMOTE';
   medicalEligible?: boolean;
   avatarFileId: string | null;
   departmentId: string;

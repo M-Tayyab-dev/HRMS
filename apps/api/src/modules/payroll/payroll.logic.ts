@@ -16,12 +16,14 @@ export interface ComponentLite {
   label: string;
   amount: number;
   isPercentOfBasic: boolean;
+  isTax?: boolean;
 }
 
-export interface FoodRuleLite {
+/** Company-wide daily allowance (food or travel): paid per qualifying office day. */
+export interface DailyAllowanceRule {
+  enabled: boolean;
   dailyAmount: number;
   minWorkedMinutes: number;
-  excludeWorkFromHome: boolean;
   excludeEarlyLeave: boolean;
 }
 
@@ -35,7 +37,10 @@ export interface PayslipInput {
   payableMinutes: number;
   workingHoursBased: boolean;
   components: ComponentLite[];
-  food: { rule: FoodRuleLite; days: AttendanceDayLite[] } | null;
+  /** Food and travel allowances: the company-wide rules, the month's attendance and whether the person works remotely. */
+  dailyAllowances: { food: DailyAllowanceRule; travel: DailyAllowanceRule; days: AttendanceDayLite[]; remote: boolean } | null;
+  /** Fixed monthly medical allowance from the department (0 when the department doesn't offer it or not yet eligible). */
+  medicalAllowance: number;
   paidOvertimeMinutes: number;
   incentives: { id: string; amount: number; label: string }[];
   medical: { id: string; amount: number }[];
@@ -52,16 +57,17 @@ export interface PayslipResult {
   lines: PayslipLine[];
   loanDeductions: { loanId: string; amount: number }[];
   foodDays: number;
+  travelDays: number;
 }
 
-/** D4: eligible only when the required hours were worked on-site without leaving early. */
-export function foodEligibleDays(rule: FoodRuleLite, days: AttendanceDayLite[]): number {
+/**
+ * D4: days that earn a food or travel allowance: worked in the office (never remote employees, never work-from-home
+ * days), present or late, at least the required minutes, and not an early-leave day when the rule excludes those.
+ */
+export function officeAllowanceDays(rule: DailyAllowanceRule, days: AttendanceDayLite[], remote: boolean): number {
+  if (!rule.enabled || remote || !(rule.dailyAmount > 0)) return 0;
   return days.filter(
-    (d) =>
-      ['PRESENT', 'LATE'].includes(d.status) &&
-      d.workedMinutes >= rule.minWorkedMinutes &&
-      !(rule.excludeWorkFromHome && d.workFromHome) &&
-      !(rule.excludeEarlyLeave && d.earlyLeave),
+    (d) => ['PRESENT', 'LATE'].includes(d.status) && !d.workFromHome && d.workedMinutes >= rule.minWorkedMinutes && !(rule.excludeEarlyLeave && d.earlyLeave),
   ).length;
 }
 
@@ -76,13 +82,19 @@ export function calcPayslip(i: PayslipInput): PayslipResult {
 
   for (const c of i.components) {
     const amount = round2(c.isPercentOfBasic ? (i.basicSalary * c.amount) / 100 : c.amount);
-    if (amount > 0) lines.push({ kind: c.kind === 'ALLOWANCE' ? 'ALLOWANCE' : 'DEDUCTION', code: c.code, label: c.label, amount });
+    if (amount > 0) lines.push({ kind: c.kind === 'ALLOWANCE' ? 'ALLOWANCE' : 'DEDUCTION', code: c.code, label: c.label, amount, ...(c.kind === 'DEDUCTION' && c.isTax ? { tax: true } : {}) });
   }
 
+  if (i.medicalAllowance > 0) lines.push({ kind: 'ALLOWANCE', code: 'MEDICAL_ALLOWANCE', label: 'Medical allowance', amount: round2(i.medicalAllowance) });
+
   let foodDays = 0;
-  if (i.food) {
-    foodDays = foodEligibleDays(i.food.rule, i.food.days);
-    if (foodDays > 0) lines.push({ kind: 'ALLOWANCE', code: 'FOOD', label: `Food allowance (${foodDays} days)`, amount: round2(foodDays * i.food.rule.dailyAmount) });
+  let travelDays = 0;
+  if (i.dailyAllowances) {
+    const a = i.dailyAllowances;
+    foodDays = officeAllowanceDays(a.food, a.days, a.remote);
+    travelDays = officeAllowanceDays(a.travel, a.days, a.remote);
+    if (foodDays > 0) lines.push({ kind: 'ALLOWANCE', code: 'FOOD', label: `Food allowance (${foodDays} office day${foodDays === 1 ? '' : 's'})`, amount: round2(foodDays * a.food.dailyAmount) });
+    if (travelDays > 0) lines.push({ kind: 'ALLOWANCE', code: 'TRAVEL', label: `Travel allowance (${travelDays} office day${travelDays === 1 ? '' : 's'})`, amount: round2(travelDays * a.travel.dailyAmount) });
   }
 
   if (i.paidOvertimeMinutes > 0) {
@@ -111,5 +123,5 @@ export function calcPayslip(i: PayslipInput): PayslipResult {
   }
 
   const net = round2(Math.max(0, gross - deductions));
-  return { earnedBasic, totalAllowances, totalDeductions: deductions, gross, net, lines, loanDeductions, foodDays };
+  return { earnedBasic, totalAllowances, totalDeductions: deductions, gross, net, lines, loanDeductions, foodDays, travelDays };
 }

@@ -334,16 +334,16 @@ export default function DashboardPage() {
       {/* Without an employee profile (e.g. a Company Admin) the calendar sits here; employees get it under their stats. */}
       {!e && <DashboardCalendar />}
 
-      {/* ---------- Sales revenue (Sales department / permitted roles only) ---------- */}
+      {/* ---------- Revenue (Sales department / permitted roles only; approved KPI results) ---------- */}
       {d.sales && (
         <section aria-labelledby="sales-heading" className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 id="sales-heading" className="text-lg font-semibold">Sales revenue</h2>
-            <Link className="text-xs text-primary hover:underline" href="/overview/sales">Sales overview</Link>
+            <h2 id="sales-heading" className="text-lg font-semibold">Revenue</h2>
+            <Link className="text-xs text-primary hover:underline" href="/overview/revenue">Revenue overview</Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]">
             <Stat label={`Revenue in ${monthLabel(d.month).split(' ')[0]}`} icon={TrendingUp} tone="success" value={money(d.sales.totals.achieved, cur)} hint="Approved KPI results" />
-            <Stat label="Target" icon={Target} value={money(d.sales.totals.target, cur)} hint={`${d.sales.totals.people} people with sales targets`} />
+            <Stat label="Target" icon={Target} value={money(d.sales.totals.target, cur)} hint={`${d.sales.totals.people} people with revenue targets`} />
             <Stat label="Achieved" icon={UserCheck} tone="info" value={d.sales.totals.progress === null ? '—' : `${d.sales.totals.progress}%`} hint={`${money(d.sales.totals.pending, cur)} awaiting approval`} />
             <Stat label="Incentives earned" icon={HandCoins} tone="warning" value={money(d.sales.totals.incentives, cur)} />
           </div>

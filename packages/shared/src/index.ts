@@ -20,3 +20,4 @@ export * from './schemas/profile';
 export * from './clock';
 export * from './schemas/payslip-template';
 export * from './letters';
+export * from './schemas/finance';

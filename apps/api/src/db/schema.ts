@@ -68,6 +68,10 @@ export interface TenantSettings {
   payslipTemplate?: Record<string, unknown>;
   /** Monthly salary slip emails (PayslipAutomation in @hrms/shared). */
   payslipAutomation?: Record<string, unknown>;
+  /** Company-wide food and travel allowances (AllowanceSettings in @hrms/shared). */
+  allowances?: Record<string, unknown>;
+  /** Official company website, linked on salary slips. */
+  companyWebsite?: string;
 }
 
 export const DEFAULT_TENANT_SETTINGS: TenantSettings = {
@@ -353,7 +357,13 @@ export const departments = pgTable(
     name: text('name').notNull(),
     code: text('code').notNull(),
     headEmployeeId: uuid('head_employee_id'),
+    /** Superseded by the company-wide food allowance (tenant settings.allowances); kept for existing data. */
     foodAllowanceEnabled: boolean('food_allowance_enabled').notNull().default(false),
+    /** D4: fixed monthly medical allowance for this department's eligible employees (separate from medical claims). */
+    medicalAllowanceEnabled: boolean('medical_allowance_enabled').notNull().default(false),
+    medicalAllowanceAmount: money('medical_allowance_amount').notNull().default(0),
+    /** Eligible after this many full months of service (0 = from the joining month). */
+    medicalAllowanceMinMonths: integer('medical_allowance_min_months').notNull().default(0),
     paidOvertimeEnabled: boolean('paid_overtime_enabled').notNull().default(false),
     /** CAL-02 / ATT-03: shift hours per department (employee-specific schedule overrides it). */
     workScheduleId: uuid('work_schedule_id'),
@@ -439,6 +449,8 @@ export const employees = pgTable(
     onboardingCompletedAt: ts('onboarding_completed_at'),
     /** D3: the company offers this person medical claims (HR decides per employee). */
     medicalEligible: boolean('medical_eligible').notNull().default(false),
+    /** OFFICE or REMOTE. Remote employees get no food or travel allowance (work-from-home days don't count either). */
+    workArrangement: text('work_arrangement', { enum: ['OFFICE', 'REMOTE'] }).notNull().default('OFFICE'),
     /** The person hid their contact number from the directory and colleagues (HR still sees it). */
     hidePhone: boolean('hide_phone').notNull().default(false),
     /** Number of dependents: HR / Company Admin only. */
@@ -960,6 +972,8 @@ export const salaryComponents = pgTable('salary_components', {
   employeeId: uuid('employee_id').references(() => employees.id, { onDelete: 'cascade' }),
   departmentId: uuid('department_id').references(() => departments.id),
   isActive: boolean('is_active').notNull().default(true),
+  /** Deduction that is tax withheld (shown as tax in financial reports). */
+  isTax: boolean('is_tax').notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -994,6 +1008,8 @@ export interface PayslipLine {
   label: string;
   amount: number;
   manual?: boolean;
+  /** Deduction from a salary component marked as tax. */
+  tax?: boolean;
 }
 
 export const payslips = pgTable(
@@ -1343,6 +1359,24 @@ export const queryMessages = pgTable('query_messages', {
   body: text('body').notNull(),
   createdAt: createdAt(),
 });
+
+/** Other company income and expenses (rent, utilities, other revenue…) recorded by Finance for the financial reports. */
+export const companyEntries = pgTable(
+  'company_entries',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    type: text('type', { enum: ['INCOME', 'EXPENSE'] }).notNull(),
+    category: text('category').notNull(),
+    amount: money('amount').notNull(),
+    date: date('date', { mode: 'string' }).notNull(),
+    description: text('description'),
+    departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'set null' }),
+    recordedByUserId: uuid('recorded_by_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('company_entries_tenant_date_idx').on(t.tenantId, t.date)],
+);
 
 /* ======================= HR letters & emails (plan module HR_LETTERS) ======================= */
 

@@ -14,6 +14,7 @@ import {
 } from '../enums';
 import { currencyCode, money, optionalText, period, timeZone, trimmed, uuid } from './common';
 import { isSafeHttpUrl } from './profile';
+import { companyWebsiteSchema } from './finance';
 
 /* ---------- E. Performance ---------- */
 /** KPI evidence link: optional; "docs.google.com/…" gets https:// added; anything but http(s) is refused. */
@@ -174,5 +175,7 @@ export const tenantSettingsSchema = z.object({
   birthdayPostBody: trimmed(3, 1000).optional(),
   /** Employee ID card template. */
   idCard: idCardTemplateSchema.optional(),
+  /** Official company website, printed as a link on salary slips. */
+  companyWebsite: companyWebsiteSchema.optional(),
 });
 export type TenantSettingsInput = z.infer<typeof tenantSettingsSchema>;
