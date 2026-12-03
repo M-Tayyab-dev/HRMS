@@ -407,6 +407,8 @@ export const workSchedules = pgTable('work_schedules', {
   breakMinutes: integer('break_minutes').notNull().default(60),
   workingDays: jsonb('working_days').$type<number[]>().notNull().default([1, 2, 3, 4, 5]),
   isDefault: boolean('is_default').notNull().default(false),
+  /** Inactive shifts stay on past records but can't be assigned to anyone. */
+  isActive: boolean('is_active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -1584,3 +1586,23 @@ export const jobs = pgTable(
 
 /** Tables without tenant_id RLS (platform + infra). Everything else gets RLS. */
 export const NON_TENANT_TABLES = ['tenants', 'jobs', 'device_serials', 'platform_admins', 'platform_plans', 'platform_settings', 'platform_payment_methods', 'billing_invoices', 'marketing_leads', 'user_directory'];
+
+/**
+ * Shift assignment history: which shift (work schedule) an employee works from a date onwards. Attendance and payroll
+ * use the assignment in effect on each day, so changing someone's shift never changes days already worked.
+ */
+export const employeeShiftAssignments = pgTable(
+  'employee_shift_assignments',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    workScheduleId: uuid('work_schedule_id').references(() => workSchedules.id),
+    effectiveFrom: date('effective_from').notNull(),
+    assignedByUserId: uuid('assigned_by_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('shift_assignments_emp_date_uq').on(t.employeeId, t.effectiveFrom)],
+);

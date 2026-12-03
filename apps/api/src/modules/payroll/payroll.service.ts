@@ -73,10 +73,11 @@ export class PayrollService {
     let totalGross = 0;
     let totalNet = 0;
     for (const { e, departmentName, levelCode, levelTitle, medEnabled, medAmount, medMinMonths } of emps) {
-      const schedule = await this.attendance.scheduleFor(e.id);
-      const dayNet = scheduledNetMinutes(schedule);
+      // Each day uses the shift assigned on that day (a mid-month shift change splits the month).
+      const shiftOn = await this.attendance.shiftResolver(e.id);
+      const dayNet = (d: string) => scheduledNetMinutes(shiftOn(d));
       const holidaySet = new Set(hols.filter((h) => !h.departmentId || h.departmentId === e.departmentId).map((h) => h.date));
-      const workingDays = eachDay(from, to).filter((d) => schedule.workingDays.includes(dayOfWeek(d)) && !holidaySet.has(d));
+      const workingDays = eachDay(from, to).filter((d) => shiftOn(d).workingDays.includes(dayOfWeek(d)) && !holidaySet.has(d));
       const employedDays = workingDays.filter((d) => d >= e.joiningDate && (!e.exitDate || d <= e.exitDate));
 
       const days = await tx.select().from(attendanceDays).where(and(eq(attendanceDays.employeeId, e.id), gte(attendanceDays.date, from), lte(attendanceDays.date, to)));
@@ -96,13 +97,14 @@ export class PayrollService {
       for (const d of employedDays) {
         const rec = byDate.get(d);
         if (!rec) {
-          payable += d > today ? dayNet : 0; // future days projected as worked; missing past days unpaid
+          payable += d > today ? dayNet(d) : 0; // future days projected as worked; missing past days unpaid
           continue;
         }
-        const credited = unpaidLeaveDates.has(d) ? 0 : Math.max(0, dayNet - rec.scheduledMinutes);
+        const credited = unpaidLeaveDates.has(d) ? 0 : Math.max(0, dayNet(d) - rec.scheduledMinutes);
         payable += Math.min(rec.workedMinutes, rec.scheduledMinutes) + credited;
       }
 
+      const minutesOf = (ds: string[]) => ds.reduce((a, d) => a + dayNet(d), 0);
       const myComps = comps.filter((c) => (!c.employeeId && !c.departmentId) || c.employeeId === e.id || (!c.employeeId && c.departmentId === e.departmentId));
       // Medical allowance: the department offers it and the person has the required months of service by month end.
       const medicalAllowance = medEnabled && medAmount > 0 && serviceMonths(e.joiningDate, to) >= medMinMonths ? medAmount : 0;
@@ -126,8 +128,8 @@ export class PayrollService {
       const manual = (prev?.lines ?? []).filter((l) => l.manual);
       const r = calcPayslip({
         basicSalary: e.basicSalary,
-        fullMonthMinutes: workingDays.length * dayNet,
-        employedMinutes: employedDays.length * dayNet,
+        fullMonthMinutes: minutesOf(workingDays),
+        employedMinutes: minutesOf(employedDays),
         payableMinutes: payable,
         workingHoursBased: t.settings.payrollWorkingHoursBased,
         components: myComps,
@@ -160,7 +162,7 @@ export class PayrollService {
       };
       const values = {
         basicSalary: e.basicSalary,
-        scheduledMinutes: employedDays.length * dayNet,
+        scheduledMinutes: minutesOf(employedDays),
         payableMinutes: payable,
         earnedBasic: r.earnedBasic,
         totalAllowances: r.totalAllowances,

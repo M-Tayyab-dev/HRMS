@@ -84,6 +84,7 @@ export const NAV: NavGroup[] = [
       { href: '/org-chart', label: 'Org chart', icon: Network },
       { href: '/headcount', label: 'Headcount & reports', icon: TrendingUp, any: [P.HEADCOUNT_READ] },
       { href: '/departments', label: 'Departments & levels', icon: Building2, any: [P.DEPARTMENTS_MANAGE] },
+      { href: '/shift-assignment', label: 'Shift assignment', icon: Clock, any: [P.EMPLOYEES_MANAGE] },
       { href: '/teams', label: 'Teams', icon: UsersRound, any: [P.TEAMS_MANAGE, P.TEAMS_MANAGE_OWN] },
       { href: '/promotions', label: 'Promotions', icon: BadgeCheck, any: [P.PROMOTIONS_MANAGE] },
       { href: '/resignations', label: 'Resignations', icon: UserMinus },

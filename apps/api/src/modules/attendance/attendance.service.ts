@@ -11,6 +11,7 @@ import {
   attendancePunches,
   compensationRequests,
   departments,
+  employeeShiftAssignments,
   employees,
   heldPunches,
   holidays,
@@ -47,21 +48,37 @@ export class AttendanceService {
     return t!;
   }
 
-  async scheduleFor(employeeId: string): Promise<Schedule> {
+  /**
+   * The employee's shift on a date (today when omitted): the shift assignment in effect that day (shift history) →
+   * department shift hours (CAL-02) → company default. Past days keep the shift they were worked on.
+   */
+  async scheduleFor(employeeId: string, date?: string): Promise<Schedule> {
+    return (await this.shiftResolver(employeeId))(date ?? todayIn((await this.tenant()).timezone));
+  }
+
+  /** Loads an employee's shift history once and resolves the shift for any date (used for date ranges). */
+  async shiftResolver(employeeId: string): Promise<(date: string) => Schedule> {
     const tx = this.db.tx;
-    // Employee schedule → department shift hours (CAL-02) → company default.
     const [row] = await tx
       .select({ own: employees.workScheduleId, dept: departments.workScheduleId })
       .from(employees)
       .innerJoin(departments, eq(departments.id, employees.departmentId))
       .where(eq(employees.id, employeeId));
-    const sid = row?.own ?? row?.dept;
-    if (sid) {
-      const [s] = await tx.select().from(workSchedules).where(eq(workSchedules.id, sid));
-      if (s) return s;
-    }
-    const [def] = await tx.select().from(workSchedules).where(eq(workSchedules.isDefault, true)).limit(1);
-    return def ?? FALLBACK_SCHEDULE;
+    const history = await tx
+      .select({ from: employeeShiftAssignments.effectiveFrom, sid: employeeShiftAssignments.workScheduleId })
+      .from(employeeShiftAssignments)
+      .where(eq(employeeShiftAssignments.employeeId, employeeId))
+      .orderBy(asc(employeeShiftAssignments.effectiveFrom));
+    const all = await tx.select().from(workSchedules);
+    const byId = new Map(all.map((s) => [s.id, s]));
+    const fallback = (sid: string | null | undefined): Schedule =>
+      (sid && byId.get(sid)) || (row?.dept && byId.get(row.dept)) || all.find((s) => s.isDefault) || FALLBACK_SCHEDULE;
+    return (date: string) => {
+      if (!history.length) return fallback(row?.own);
+      let a = history[0]!; // days before the first entry (e.g. before joining) use the first shift
+      for (const h of history) if (h.from <= date) a = h;
+      return fallback(a.sid);
+    };
   }
 
   async dailyScheduledMinutes(employeeId: string) {
@@ -77,7 +94,7 @@ export class AttendanceService {
     if (from > end) return;
     const [emp] = await tx.select().from(employees).where(eq(employees.id, employeeId));
     if (!emp) return;
-    const schedule = await this.scheduleFor(employeeId);
+    const shiftOn = await this.shiftResolver(employeeId);
 
     const startInstant = zonedInstant(addDays(from, -1), '00:00', t.timezone);
     const endInstant = zonedInstant(addDays(end, 2), '00:00', t.timezone);
@@ -114,7 +131,7 @@ export class AttendanceService {
         workFromHome,
         date,
         tz: t.timezone,
-        schedule,
+        schedule: shiftOn(date),
         punches: dayPunches.map((p) => ({ at: p.punchedAt, type: p.type as PunchType | null, source: p.source })),
         isHoliday: hols.some((h) => h.date === date),
         leave: leave ? (leave.halfDay ? 'HALF' : 'FULL') : 'NONE',

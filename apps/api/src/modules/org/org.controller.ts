@@ -19,7 +19,7 @@ import { and, asc, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { currentUser } from '../../common/context';
 import { Audit, RequireAny } from '../../common/decorators';
-import { badRequest, forbidden } from '../../common/errors';
+import { badRequest, conflict, forbidden } from '../../common/errors';
 import { inIds, one, requireDelete, assertUnused, countWhere, deleteSafely } from '../../common/util';
 import { zp } from '../../common/zod.pipe';
 import { ApprovalsService } from '../../core/approvals.service';
@@ -36,6 +36,7 @@ import {
   tenants,
   userRoles,
   workSchedules,
+  employeeShiftAssignments,
   employeePositions,
   foodAllowanceRules,
 } from '../../db/schema';
@@ -107,6 +108,16 @@ export class OrgController {
   @Audit('work_schedule.updated', 'work_schedule')
   async updateSchedule(@Param('id', ParseUUIDPipe) id: string, @Body(zp(workScheduleSchema)) body: WorkScheduleInput) {
     const tx = this.db.tx;
+    const cur = one(await tx.select().from(workSchedules).where(eq(workSchedules.id, id)), 'Work schedule');
+    if (cur.isActive && !body.isActive) {
+      // Someone working this shift now would be left without one: move them first.
+      if (cur.isDefault && !body.isDefault) throw badRequest('Make another shift the default before deactivating this one', 'IS_DEFAULT');
+      const nEmp = await countWhere(tx, employees, and(eq(employees.workScheduleId, id), eq(employees.employmentStatus, 'ACTIVE')));
+      const nDept = await countWhere(tx, departments, eq(departments.workScheduleId, id));
+      if (nEmp || nDept) {
+        throw conflict(`This shift is assigned to ${[nEmp && `${nEmp} active employee(s)`, nDept && `${nDept} department(s)`].filter(Boolean).join(' and ')}. Move them to another shift before deactivating it.`, 'SHIFT_IN_USE');
+      }
+    }
     if (body.isDefault) await tx.update(workSchedules).set({ isDefault: false }).where(ne(workSchedules.id, id));
     return one(await tx.update(workSchedules).set(body).where(eq(workSchedules.id, id)).returning(), 'Work schedule');
   }
@@ -122,6 +133,7 @@ export class OrgController {
     assertUnused('This schedule', [
       [await countWhere(tx, employees, eq(employees.workScheduleId, id)), 'employee(s)'],
       [await countWhere(tx, departments, eq(departments.workScheduleId, id)), 'department(s)'],
+      [await countWhere(tx, employeeShiftAssignments, eq(employeeShiftAssignments.workScheduleId, id)), 'shift history record(s)'],
     ]);
     await tx.delete(workSchedules).where(eq(workSchedules.id, id));
     return { id, deleted: true };

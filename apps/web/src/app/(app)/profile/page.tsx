@@ -49,6 +49,7 @@ export interface EmployeeDetail {
   employmentStatus: string;
   basicSalary: number | null;
   workScheduleId: string | null;
+  shiftName?: string | null;
   team: { teamId: string; teamName: string; leadEmployeeId: string; leadName: string | null } | null;
   /** Teams this person leads (Team Leads aren't members of their own team). */
   ledTeams?: { teamId: string; teamName: string }[];

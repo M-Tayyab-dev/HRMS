@@ -169,6 +169,13 @@
       "when": 1796217940712,
       "tag": "0023_allowances_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796292930271,
+      "tag": "0024_shift_assignments",
+      "breakpoints": true
     }
   ]
 }
