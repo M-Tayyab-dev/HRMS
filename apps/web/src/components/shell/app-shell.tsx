@@ -177,8 +177,21 @@ function SectionTabs() {
 function ModuleGate({ children }: { children: ReactNode }) {
   const siteName = useSiteName();
   const pathname = usePathname();
-  const { hasModule } = useAuth();
+  const { hasModule, can, me } = useAuth();
   const item = activeItem(pathname, NAV.flatMap((g) => g.items));
+  // Opened by address without the access that shows the page in the menu: say so instead of an empty page.
+  // (The API refuses the data either way; one's own employee profile stays open.)
+  const ownProfile = !!me?.employee?.id && pathname === `/employees/${me.employee.id}`;
+  if (item?.any?.length && !can(...item.any) && !ownProfile) {
+    return (
+      <div className="mx-auto max-w-md rounded-xl border bg-card p-8 text-center">
+        <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary-soft text-primary"><Lock className="h-5 w-5" aria-hidden /></span>
+        <h1 className="text-lg font-semibold">You don't have access to this page</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{item.label} is available to people whose role includes it. Ask your HR team or Company Admin if you need access.</p>
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-medium text-primary hover:underline">Back to dashboard</Link>
+      </div>
+    );
+  }
   if (!item?.module || hasModule(item.module)) return <>{children}</>;
   return (
     <div className="mx-auto max-w-md rounded-xl border bg-card p-8 text-center">

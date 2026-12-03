@@ -91,7 +91,7 @@ function PersonalForm({ emp }: { emp: EmployeeDetail }) {
   });
   const empty = { setValueAs: (v: string) => (v === '' ? undefined : v) };
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form method="post" onSubmit={onSubmit} noValidate>
       <CardBody>
         <FormGrid>
           <Field label="Full name" error={fieldError(form, 'fullName')}>{(a) => <Input {...a} {...form.register('fullName')} />}</Field>
@@ -139,7 +139,7 @@ function SecurityPanel({ forced }: { forced: boolean }) {
   return (
     <Card>
       <CardHeader title="Change password" description="Changing your password signs you out on all other devices." />
-      <form onSubmit={onSubmit} noValidate>
+      <form method="post" onSubmit={onSubmit} noValidate>
         <CardBody className="max-w-md space-y-4">
           {forced && <div role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">Your password was set by an administrator. Please choose your own to continue.</div>}
           <Field label="Current password" error={fieldError(form, 'currentPassword')}>{(a) => <Input {...a} type="password" autoComplete="current-password" {...form.register('currentPassword')} />}</Field>
@@ -177,7 +177,7 @@ function ResignationPanel({ employeeId }: { employeeId: string }) {
           </div>
         ))}
         {!active && (
-          <form onSubmit={form.handleSubmit((v) => submit.mutate(v))} className="max-w-lg space-y-4" noValidate>
+          <form method="post" onSubmit={form.handleSubmit((v) => submit.mutate(v))} className="max-w-lg space-y-4" noValidate>
             <Field label="Requested last working day" error={fieldError(form, 'requestedLastWorkingDate')}>{(a) => <Input {...a} type="date" {...form.register('requestedLastWorkingDate')} />}</Field>
             <Field label="Reason" error={fieldError(form, 'reason')}>{(a) => <Textarea {...a} rows={4} {...form.register('reason')} />}</Field>
             <Button type="submit" variant="danger" loading={submit.isPending}>Submit resignation</Button>

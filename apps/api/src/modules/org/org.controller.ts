@@ -214,11 +214,15 @@ export class OrgController {
   /* ---------------- Levels & salary bands (B7) ---------------- */
 
   @Get('levels')
-  levels(@Query('departmentId') departmentId?: string) {
+  async levels(@Query('departmentId') departmentId?: string) {
     const q = this.db.tx.select().from(levels);
     const parsed = departmentId ? z.uuid().safeParse(departmentId) : null;
     if (parsed && !parsed.success) throw badRequest('Invalid departmentId');
-    return (parsed ? q.where(eq(levels.departmentId, parsed.data)) : q).orderBy(asc(levels.departmentId), asc(levels.rank));
+    const rows = await (parsed ? q.where(eq(levels.departmentId, parsed.data)) : q).orderBy(asc(levels.departmentId), asc(levels.rank));
+    // Salary bands are confidential: everyone may see the levels, only people who work with salaries see the pay.
+    const perms = currentUser().permissions;
+    const seesPay = [P.DEPARTMENTS_MANAGE, P.EMPLOYEES_MANAGE, P.EMPLOYEES_READ_ALL, P.PROMOTIONS_MANAGE, P.PAYROLL_READ_ALL].some((p) => perms.has(p));
+    return seesPay ? rows : rows.map((l) => ({ ...l, defaultSalary: null, minSalary: null, maxSalary: null }));
   }
 
   @Post('levels')
