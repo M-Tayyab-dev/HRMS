@@ -25,6 +25,7 @@ import { DbService } from '../../db/db.service';
 import {
   departments,
   employeeExperiences,
+  employeeShiftAssignments,
   employeePositions,
   employees,
   levels,
@@ -34,6 +35,7 @@ import {
   tenants,
   userRoles,
   users,
+  workSchedules,
 } from '../../db/schema';
 import { AccessService } from '../auth/access.service';
 import { AuthService } from '../auth/auth.service';
@@ -85,6 +87,7 @@ export class EmployeesService {
         employmentStatus: employees.employmentStatus,
         basicSalary: employees.basicSalary,
         workScheduleId: employees.workScheduleId,
+        shiftName: workSchedules.name,
         onboardingCompletedAt: employees.onboardingCompletedAt,
         medicalEligible: employees.medicalEligible,
         workArrangement: employees.workArrangement,
@@ -99,7 +102,8 @@ export class EmployeesService {
       .from(employees)
       .innerJoin(departments, eq(departments.id, employees.departmentId))
       .innerJoin(levels, eq(levels.id, employees.levelId))
-      .leftJoin(manager, eq(manager.id, employees.reportingManagerId));
+      .leftJoin(manager, eq(manager.id, employees.reportingManagerId))
+      .leftJoin(workSchedules, eq(workSchedules.id, employees.workScheduleId));
   }
 
   private redact<T extends Record<string, unknown>>(row: T, user: AuthUser, phonesPrivate = false): T {
@@ -152,7 +156,76 @@ export class EmployeesService {
       .select({ n: sql<number>`count(*)::int` })
       .from(employeePositions)
       .where(and(eq(employeePositions.employeeId, id), eq(employeePositions.changeType, 'PROMOTED')))) as [{ n: number }];
-    return { ...this.redact(row, currentUser(), await this.phonesPrivate()), team: team ?? null, ledTeams: led, roles, accountStatus: account?.status ?? null, hasPromotions: promotions > 0, tenure: tenureLabel(row.joiningDate) };
+    const [shift] = row.workScheduleId
+      ? await this.db.tx.select({ id: workSchedules.id, name: workSchedules.name, startTime: workSchedules.startTime, endTime: workSchedules.endTime, isActive: workSchedules.isActive }).from(workSchedules).where(eq(workSchedules.id, row.workScheduleId))
+      : [];
+    return { ...this.redact(row, currentUser(), await this.phonesPrivate()), shift: shift ?? null, team: team ?? null, ledTeams: led, roles, accountStatus: account?.status ?? null, hasPromotions: promotions > 0, tenure: tenureLabel(row.joiningDate) };
+  }
+
+  /* ---------------- Shift assignment ---------------- */
+
+  /** A shift that can be assigned: one of this company's shifts (work schedules) and active. */
+  private async activeShift(id: string) {
+    const [ws] = await this.db.tx.select({ id: workSchedules.id, isActive: workSchedules.isActive }).from(workSchedules).where(eq(workSchedules.id, id));
+    if (!ws) throw badRequest('Select one of the company shifts', 'SHIFT_NOT_FOUND');
+    if (!ws.isActive) throw badRequest('This shift is inactive. Select an active shift.', 'SHIFT_INACTIVE');
+    return ws.id;
+  }
+
+  /** Without a choice (imports, API clients), new employees get the company default shift. */
+  private async defaultShift() {
+    const [ws] = await this.db.tx.select({ id: workSchedules.id }).from(workSchedules).where(and(eq(workSchedules.isDefault, true), eq(workSchedules.isActive, true))).limit(1);
+    return ws?.id ?? null;
+  }
+
+  /**
+   * Records a shift change in the history, effective today (or the joining date for someone who hasn't joined yet).
+   * Days before that keep their shift: attendance already recorded is not touched.
+   */
+  private async recordShift(emp: { id: string; joiningDate: string }, workScheduleId: string) {
+    const tx = this.db.tx;
+    const actor = currentUser();
+    const today = todayIn((await tenantInfo(tx)).timezone);
+    const effectiveFrom = emp.joiningDate > today ? emp.joiningDate : today;
+    await tx
+      .insert(employeeShiftAssignments)
+      .values({ tenantId: actor.tenantId, employeeId: emp.id, workScheduleId, effectiveFrom, assignedByUserId: actor.userId })
+      .onConflictDoUpdate({ target: [employeeShiftAssignments.employeeId, employeeShiftAssignments.effectiveFrom], set: { workScheduleId, assignedByUserId: actor.userId, createdAt: new Date() } });
+    return effectiveFrom;
+  }
+
+  /** Shift Assignment: HR/Admin sets or changes an employee's shift. */
+  async assignShift(id: string, workScheduleId: string) {
+    const tx = this.db.tx;
+    const cur = one(await tx.select().from(employees).where(eq(employees.id, id)), 'Employee');
+    await this.activeShift(workScheduleId);
+    if (cur.workScheduleId === workScheduleId) return { employeeId: id, workScheduleId, changed: false };
+    await tx.update(employees).set({ workScheduleId }).where(eq(employees.id, id));
+    const effectiveFrom = await this.recordShift(cur, workScheduleId);
+    return { employeeId: id, workScheduleId, effectiveFrom, changed: true };
+  }
+
+  /** The employee's shift history, newest first (who changed it and from when). */
+  async shiftHistory(id: string) {
+    await this.scope.assertCanView(id, P.EMPLOYEES_READ_ALL, P.EMPLOYEES_READ_TEAM);
+    const assignedBy = alias(employees, 'assigned_by');
+    return this.db.tx
+      .select({
+        id: employeeShiftAssignments.id,
+        effectiveFrom: employeeShiftAssignments.effectiveFrom,
+        workScheduleId: employeeShiftAssignments.workScheduleId,
+        shiftName: workSchedules.name,
+        startTime: workSchedules.startTime,
+        endTime: workSchedules.endTime,
+        assignedBy: assignedBy.fullName,
+        createdAt: employeeShiftAssignments.createdAt,
+      })
+      .from(employeeShiftAssignments)
+      .leftJoin(workSchedules, eq(workSchedules.id, employeeShiftAssignments.workScheduleId))
+      .leftJoin(users, eq(users.id, employeeShiftAssignments.assignedByUserId))
+      .leftJoin(assignedBy, eq(assignedBy.id, users.employeeId))
+      .where(eq(employeeShiftAssignments.employeeId, id))
+      .orderBy(desc(employeeShiftAssignments.effectiveFrom));
   }
 
   private async validatePlacement(departmentId: string, levelId: string) {
@@ -175,6 +248,7 @@ export class EmployeesService {
     await this.assertCompanyEmail(input.email);
     if (await emailInUse(this.db, input.email)) throw conflict('This email is already used by another account. Every account needs its own email.', 'EMAIL_TAKEN');
     await this.assertSeatAvailable();
+    const shiftId = input.workScheduleId ? await this.activeShift(input.workScheduleId) : await this.defaultShift();
 
     const salary = input.basicSalary ?? level.defaultSalary; // B7 auto-fill, HR may override
     const emp = one(
@@ -199,7 +273,7 @@ export class EmployeesService {
           hierarchyTier: input.hierarchyTier,
           joiningDate: input.joiningDate,
           basicSalary: salary,
-          workScheduleId: input.workScheduleId ?? null,
+          workScheduleId: shiftId,
           medicalEligible: input.medicalEligible ?? false,
           workArrangement: input.workArrangement ?? 'OFFICE',
           hidePhone: input.hidePhone ?? false,
@@ -220,6 +294,7 @@ export class EmployeesService {
       changeType: 'JOINED',
       recordedByUserId: actor.userId,
     });
+    await tx.insert(employeeShiftAssignments).values({ tenantId: actor.tenantId, employeeId: emp.id, workScheduleId: shiftId, effectiveFrom: emp.joiningDate, assignedByUserId: actor.userId });
     // HR either emails an invitation or sets the first password (the person can be asked to change it).
     const user = one(
       await tx
@@ -268,10 +343,14 @@ export class EmployeesService {
     if (input.email && input.email !== cur.email && cur.userId) {
       await tx.update(users).set({ email: input.email }).where(eq(users.id, cur.userId));
     }
+    const shiftChanged = input.workScheduleId !== undefined && input.workScheduleId !== cur.workScheduleId;
+    if (input.workScheduleId === null) throw badRequest('Select a shift', 'SHIFT_REQUIRED');
+    if (shiftChanged) await this.activeShift(input.workScheduleId!);
     const { roles, sendInvite: _s, password: _p, mustChangePassword: _m, ...rest } = input as EmployeeUpdateInput & { sendInvite?: unknown; password?: unknown; mustChangePassword?: unknown };
     if (input.employmentStatus === 'ACTIVE' && cur.employmentStatus !== 'ACTIVE') await this.assertSeatAvailable();
     if (input.noExperience && !cur.noExperience) await this.assertNoExperienceRecords(id);
     const updated = Object.keys(rest).length ? one(await tx.update(employees).set(rest).where(eq(employees.id, id)).returning()) : cur;
+    if (shiftChanged) await this.recordShift(updated, input.workScheduleId!);
     const assignedRoles = roles && cur.userId ? await this.access.assignRoles(cur.userId, roles) : undefined;
     if (input.departmentId && input.departmentId !== cur.departmentId) await this.leaveTeamsOutside(id, input.departmentId);
     // Level/department/salary changes through edit are recorded as an adjustment in the position history.

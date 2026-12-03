@@ -17,6 +17,7 @@ import { RecordsPanel, SocialLinksCard } from '@/components/profile-records';
 import { Dialog, Tabs } from '@/components/ui/overlay';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { ShiftAssignmentCard, ShiftSelect } from '@/components/shifts';
 import { applyServerErrors, fieldError, useZodForm } from '@/lib/form';
 import { date, hours, money, todayLocal } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
@@ -96,11 +97,14 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
         hierarchyTier: emp.hierarchyTier, employmentStatus: emp.employmentStatus, cnic: emp.cnic ?? '', fatherName: emp.fatherName ?? '',
         fatherCnic: emp.fatherCnic ?? '', bloodGroup: emp.bloodGroup ?? '', contactNo: emp.contactNo ?? '', emergencyContact: emp.emergencyContact ?? '',
         medicalEligible: !!emp.medicalEligible, hidePhone: !!emp.hidePhone, dependents: emp.dependents ?? 0, workArrangement: emp.workArrangement ?? 'OFFICE',
+        workScheduleId: emp.workScheduleId ?? '',
       });
     if (open) setRoles([...new Set<Role>([...((emp.roles ?? []) as Role[]), 'EMPLOYEE'])]);
   }, [open, emp]);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
+  const shiftMissing = !v.workScheduleId;
   const save = async () => {
+    if (shiftMissing) return toast.error('Select a shift');
     setBusy(true);
     try {
       const body = Object.fromEntries(
@@ -136,6 +140,7 @@ function EditDialog({ emp, open, onOpenChange }: { emp: EmployeeDetail; open: bo
         <Field label="Date of birth">{(a) => <Input {...a} type="date" value={s('dateOfBirth')} onChange={set('dateOfBirth')} />}</Field>
         <Field label="Status">{(a) => <Select {...a} value={s('employmentStatus')} onChange={set('employmentStatus')}>{EMPLOYMENT_STATUSES.map((x) => <option key={x}>{x}</option>)}</Select>}</Field>
         <Field label="Reporting manager">{(a) => <EmployeeSelect {...a} placeholder="None" value={s('reportingManagerId')} onChange={set('reportingManagerId')} filter={(e) => e.id !== emp.id} />}</Field>
+        <Field label="Shift" required error={shiftMissing ? 'Select a shift' : undefined} hint="A change applies from today; earlier attendance keeps its shift">{(a) => <ShiftSelect {...a} current={emp.workScheduleId} value={s('workScheduleId')} onChange={set('workScheduleId')} />}</Field>
         <Field label="Work arrangement" hint="Remote employees get no food or travel allowance">{(a) => <Select {...a} value={s('workArrangement')} onChange={set('workArrangement')}>{WORK_ARRANGEMENTS.map((w) => <option key={w} value={w}>{WORK_ARRANGEMENT_LABELS[w]}</option>)}</Select>}</Field>
         <Field label="Hierarchy" hint="Position in the org chart">{(a) => <Select {...a} value={s('hierarchyTier')} onChange={set('hierarchyTier')}>{HIERARCHY_TIERS.map((t) => <option key={t} value={t}>{HIERARCHY_LABELS[t]}</option>)}</Select>}</Field>
         <Field label="Blood group">{(a) => <Select {...a} value={s('bloodGroup')} onChange={set('bloodGroup')}><option value="">—</option>{BLOOD_GROUPS.map((b) => <option key={b}>{b}</option>)}</Select>}</Field>
@@ -405,6 +410,7 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
           { value: 'documents', label: 'Supporting documents', hidden: !(can(P.EMPLOYEE_DOCS_MANAGE) || can(P.EMPLOYMENT_DOCS_MANAGE)), content: <DocumentsPanel employeeId={id} self={false} /> },
           { value: 'career', label: 'Promotions', content: <CareerTimeline employeeId={id} currency={currency} alwaysShow /> },
           { value: 'id-card', label: 'ID card', hidden: !hr, content: <EmployeeIdCard emp={emp} /> },
+          { value: 'shift', label: 'Shift', content: <ShiftAssignmentCard employeeId={id} currentId={emp.workScheduleId} /> },
           {
             value: 'attendance',
             label: 'Attendance (30 days)',

@@ -33,7 +33,7 @@ export default function ForgotPasswordPage() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Reset password</h1>
       <p className="mt-1 text-sm text-muted-foreground">We'll email you a secure reset link.</p>
-      <form onSubmit={onSubmit} className="mt-8 space-y-4" noValidate>
+      <form method="post" onSubmit={onSubmit} className="mt-8 space-y-4" noValidate>
         <Field label="Work email" error={fieldError(form, 'email')}>
           {(a) => <Input {...a} type="email" autoComplete="username" {...form.register('email')} />}
         </Field>
