@@ -52,6 +52,10 @@ export const PERMISSIONS = {
   LEAVE_MANAGE: 'leave.manage',
   HOLIDAYS_MANAGE: 'holidays.manage',
   CALENDAR_MANAGE: 'calendar.manage',
+  /** Late attendance: see everyone's late days, issue warnings and notices, retry emails. */
+  ATTENDANCE_LATE_MANAGE: 'attendance.late.manage',
+  /** Approve or reject salary deductions proposed for repeated late attendance. */
+  ATTENDANCE_LATE_DEDUCTIONS: 'attendance.late.deductions',
 
   // Payroll (D)
   PAYROLL_READ_ALL: 'payroll.read.all',
@@ -113,6 +117,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     P.RESIGNATION_APPROVE_HR, P.HEADCOUNT_READ,
     P.ATTENDANCE_READ_ALL, P.ATTENDANCE_MANAGE, P.ATTENDANCE_CORRECTION_APPROVE_HR,
     P.COMPENSATION_APPROVE_HR, P.LEAVE_APPROVE_HR, P.LEAVE_MANAGE, P.HOLIDAYS_MANAGE, P.CALENDAR_MANAGE,
+    P.ATTENDANCE_LATE_MANAGE, P.ATTENDANCE_LATE_DEDUCTIONS,
     P.PAYROLL_READ_ALL, P.PAYROLL_PROCESS, P.PAYROLL_APPROVE_HR, P.LOANS_MANAGE, P.MEDICAL_MANAGE,
     P.FOOD_ALLOWANCE_MANAGE, P.FINANCE_READ,
     P.KPI_APPROVE_HR, P.KPI_TARGETS_MANAGE, P.INCENTIVES_MANAGE,
@@ -179,6 +184,8 @@ export const PERMISSION_INFO: Record<Permission, { group: string; label: string;
   'leave.manage': { group: 'Attendance & leave', label: 'Leave settings', description: 'Leave types, yearly allowance, carry-forward and balance adjustments.' },
   'holidays.manage': { group: 'Attendance & leave', label: 'Manage holidays', description: 'Add public and company holidays.' },
   'calendar.manage': { group: 'Attendance & leave', label: 'Manage calendar', description: 'Add company and department events.' },
+  'attendance.late.manage': { group: 'Attendance & leave', label: 'Manage late attendance', description: 'See everyone’s late days, issue warnings and official notices, and resend failed emails.' },
+  'attendance.late.deductions': { group: 'Attendance & leave', label: 'Approve late deductions', description: 'Approve or reject salary deductions proposed for repeated late attendance.' },
 
   'payroll.read.all': { group: 'Payroll', label: 'View payroll', description: 'See payroll runs and everyone’s salary slips.' },
   'payroll.process': { group: 'Payroll', label: 'Process payroll', description: 'Run, adjust, submit and reopen monthly payroll.' },

@@ -14,6 +14,7 @@ import {
   incentives,
   levels,
   loanRepayments,
+  lateDeductions,
   loans,
   medicalClaims,
   payrollRuns,
@@ -21,6 +22,7 @@ import {
   salaryComponents,
   type PayslipLine,
 } from '../../db/schema';
+import { LateService } from '../attendance/late.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { scheduledNetMinutes } from '../attendance/attendance.logic';
 import { calcPayslip } from './payroll.logic';
@@ -120,6 +122,7 @@ export class PayrollService {
         .select()
         .from(medicalClaims)
         .where(and(eq(medicalClaims.employeeId, e.id), eq(medicalClaims.status, 'APPROVED'), or(isNull(medicalClaims.payrollRunId), eq(medicalClaims.payrollRunId, runId))));
+      const lateDeds = await tx.select({ id: lateDeductions.id, amount: lateDeductions.amount }).from(lateDeductions).where(LateService.payrollSelect(e.id, run.period, runId));
       const activeLoans = await tx.select().from(loans).where(and(eq(loans.employeeId, e.id), eq(loans.status, 'ACTIVE'), lte(loans.startPeriod, run.period)));
       const loanInputs = [];
       for (const l of activeLoans) loanInputs.push({ id: l.id, installment: l.installment, outstanding: await this.loanOutstanding(l.id) });
@@ -139,6 +142,7 @@ export class PayrollService {
         incentives: incs.map((i) => ({ id: i.id, amount: i.amount, label: `Incentive (${i.period})` })),
         medical: meds.map((m) => ({ id: m.id, amount: m.approvedAmount ?? m.amount })),
         loans: loanInputs,
+        lateDeductions: lateDeds,
         manual,
       });
       const snapshot = {
@@ -158,6 +162,7 @@ export class PayrollService {
         loanDeductions: r.loanDeductions,
         incentiveIds: incs.map((i) => i.id),
         medicalClaimIds: meds.map((m) => m.id),
+        lateDeductionIds: lateDeds.map((d) => d.id),
         provisional: to >= today,
       };
       const values = {
@@ -227,13 +232,15 @@ export class PayrollService {
     const slips = await tx.select().from(payslips).where(eq(payslips.payrollRunId, runId));
     const { to } = monthRange(run.period);
     for (const s of slips) {
-      const snap = s.snapshot as { loanDeductions?: { loanId: string; amount: number }[]; incentiveIds?: string[]; medicalClaimIds?: string[] };
+      const snap = s.snapshot as { loanDeductions?: { loanId: string; amount: number }[]; incentiveIds?: string[]; medicalClaimIds?: string[]; lateDeductionIds?: string[] };
       for (const ld of snap.loanDeductions ?? []) {
         await tx.insert(loanRepayments).values({ tenantId: run.tenantId, loanId: ld.loanId, amount: ld.amount, paidOn: to, source: 'PAYROLL', payrollRunId: runId });
         if ((await this.loanOutstanding(ld.loanId)) <= 0) await tx.update(loans).set({ status: 'CLOSED' }).where(eq(loans.id, ld.loanId));
       }
       if (snap.incentiveIds?.length) await tx.update(incentives).set({ status: 'PAID', payrollRunId: runId }).where(inArray(incentives.id, snap.incentiveIds));
       if (snap.medicalClaimIds?.length) await tx.update(medicalClaims).set({ payrollRunId: runId }).where(inArray(medicalClaims.id, snap.medicalClaimIds));
+      // Approved late attendance deductions on this run's slips are now processed (they won't be deducted again).
+      if (snap.lateDeductionIds?.length) await tx.update(lateDeductions).set({ status: 'PROCESSED', payrollRunId: runId, processedAt: new Date() }).where(and(inArray(lateDeductions.id, snap.lateDeductionIds), eq(lateDeductions.status, 'APPROVED')));
       await tx
         .update(compensationRequests)
         .set({ payrollRunId: runId })

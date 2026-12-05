@@ -45,6 +45,8 @@ export interface PayslipInput {
   incentives: { id: string; amount: number; label: string }[];
   medical: { id: string; amount: number }[];
   loans: { id: string; installment: number; outstanding: number }[];
+  /** Late attendance deductions approved by HR. */
+  lateDeductions?: { id: string; amount: number }[];
   manual: PayslipLine[];
 }
 
@@ -103,6 +105,10 @@ export function calcPayslip(i: PayslipInput): PayslipResult {
   for (const inc of i.incentives) lines.push({ kind: 'BONUS', code: 'INCENTIVE', label: inc.label, amount: round2(inc.amount) });
   const medicalTotal = i.medical.reduce((a, m) => a + m.amount, 0);
   if (medicalTotal > 0) lines.push({ kind: 'ALLOWANCE', code: 'MEDICAL', label: 'Medical reimbursement', amount: round2(medicalTotal) });
+
+  const lateTotal = (i.lateDeductions ?? []).reduce((a, d) => a + d.amount, 0);
+  const lateCount = (i.lateDeductions ?? []).length;
+  if (lateTotal > 0) lines.push({ kind: 'DEDUCTION', code: 'LATE_ATTENDANCE', label: `Late attendance deduction (${lateCount} day${lateCount === 1 ? '' : 's'}, approved by HR)`, amount: round2(lateTotal) });
 
   for (const m of i.manual) lines.push({ ...m, manual: true });
 

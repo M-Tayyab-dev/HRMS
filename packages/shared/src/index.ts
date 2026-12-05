@@ -22,3 +22,4 @@ export * from './schemas/payslip-template';
 export * from './letters';
 export * from './schemas/finance';
 export * from './letter-fields';
+export * from './late';

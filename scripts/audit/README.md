@@ -14,3 +14,10 @@ API_URL=... node --env-file=.env scripts/audit/shift-e2e.mjs scripts/smoke.mjs n
 ```
 
 Login is limited to 30 attempts per minute per address; the suites wait where needed. Results: `docs/audit/HRMS-audit-report.md`.
+
+```
+# 5. sign-out after midnight (evening/night shifts)
+API_URL=... node --env-file=.env scripts/audit/overnight-e2e.mjs scripts/smoke.mjs node_modules/pg
+# 6. late attendance: warnings, emails, deductions, payroll, roles (needs the mail catcher directory)
+API_URL=... node --env-file=.env scripts/audit/late-e2e.mjs scripts/smoke.mjs node_modules/pg <mail dir> late-out.json
+```
