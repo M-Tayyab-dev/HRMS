@@ -12,6 +12,21 @@ import { SITE } from '@/lib/site';
 import { SITE_URL, useHostWorkspace } from '@/lib/workspace';
 import { CompanyLogo } from '@/components/brand';
 
+/**
+ * Where to go after signing in: only a page of this site. Checking the prefix alone isn't enough: browsers read
+ * "/\evil.com" (and tabs or newlines inside "//") as another site, so the address is resolved and its origin compared.
+ */
+function safeNext(next: string | null): string {
+  if (!next || !next.startsWith('/')) return '/dashboard';
+  try {
+    const url = new URL(next, window.location.origin);
+    if (url.origin !== window.location.origin) return '/dashboard';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/dashboard';
+  }
+}
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -43,9 +58,7 @@ function LoginForm() {
     setError(null);
     try {
       await api.post('/auth/login', { ...values, workspace: values.workspace ?? hostWorkspace ?? undefined });
-      const next = params.get('next');
-      // Only allow same-site relative redirects (no open redirect).
-      router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
+      router.replace(safeNext(params.get('next')));
     } catch (e) {
       if (e instanceof ApiError && e.code === 'CHOOSE_WORKSPACE') {
         setChoices((e.details?.workspaces as { slug: string; name: string }[]) ?? []);
@@ -115,7 +128,7 @@ function LoginForm() {
           Your workspace is ready at this address. Bookmark it, then sign in to pay and activate it.
         </div>
       )}
-      <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
+      <form method="post" onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         {wait > 0 ? (
           <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning">
             <span className="font-mono text-lg font-semibold tabular-nums">{Math.floor(wait / 60)}:{String(wait % 60).padStart(2, '0')}</span>

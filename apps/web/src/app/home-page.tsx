@@ -6,6 +6,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowRight, BarChart3, Bell, Building2, CalendarCheck2, CalendarDays, Check, CheckCircle2, ChevronDown, Clock, FileLock2, FileText,
   Fingerprint, KeyRound, LogIn, Megaphone, Menu, PlayCircle, ScrollText, ShieldCheck, Smartphone, Sparkles, Target, UserPlus, Users, Wallet, X, type LucideIcon,
+  FileSignature,
 } from 'lucide-react';
 import Link from '@/components/ui/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -32,6 +33,7 @@ const MODULE_ICONS: Record<Module, LucideIcon> = {
   COMPLIANCE: ScrollText,
   COMMUNITY: Megaphone,
   BIOMETRIC: Fingerprint,
+  HR_LETTERS: FileSignature,
 };
 
 const CAPABILITIES = [
