@@ -1,9 +1,9 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { PERMISSIONS as P, type PunchType } from '@hrms/shared';
+import { PERMISSIONS as P, lateSettings, type PunchType } from '@hrms/shared';
 import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { als } from '../../common/context';
-import { notFound } from '../../common/errors';
-import { addDays, eachDay, localDate, todayIn, zonedInstant } from '../../common/tz';
+import { badRequest, notFound } from '../../common/errors';
+import { addDays, eachDay, localDate, timeToMinutes, todayIn, zonedInstant } from '../../common/tz';
 import { DbService } from '../../db/db.service';
 import {
   attendanceDays,
@@ -26,6 +26,47 @@ import { NotificationsService } from '../../core/notifications.service';
 import { ScopeService } from '../../core/scope.service';
 import { computeDay, scheduledNetMinutes, type Schedule } from './attendance.logic';
 import type { DevicePunch } from './biometric';
+
+/** A shift day starts at most this long before its shift (early arrivals); earlier punches belong to the shift before. */
+const EARLY_ARRIVAL_MS = 4 * 60 * 60_000;
+
+/**
+ * Which shift day a punch belongs to. Days don't end at midnight: a shift day runs from shortly before its shift
+ * starts until shortly before the next shift starts (4 hours before, or halfway through the time off when that is
+ * shorter). So signing out at 12:30 am after a 3 pm–9 pm or 10 pm–6 am shift counts for the shift that started the
+ * day before, and an early arrival counts for the shift it is early for.
+ */
+export interface ShiftCalendar {
+  shiftOn: (date: string) => Schedule;
+  /** First and last (exclusive) instant of a shift day. */
+  window: (date: string) => [Date, Date];
+  dateOf: (at: Date) => string;
+}
+export function shiftCalendar(shiftOn: (date: string) => Schedule, tz: string): ShiftCalendar {
+  const cache = new Map<string, Date>();
+  // The boundary between shift day `date` and the next one.
+  const boundaryAfter = (date: string) => {
+    const hit = cache.get(date);
+    if (hit) return hit;
+    const cur = shiftOn(date);
+    const next = addDays(date, 1);
+    const nextStart = zonedInstant(next, shiftOn(next).startTime.slice(0, 5), tz).getTime();
+    const overnight = timeToMinutes(cur.endTime) <= timeToMinutes(cur.startTime);
+    const curEnd = zonedInstant(overnight ? next : date, cur.endTime.slice(0, 5), tz).getTime();
+    const gap = Math.max(0, nextStart - curEnd);
+    const b = new Date(nextStart - Math.min(EARLY_ARRIVAL_MS, gap / 2));
+    cache.set(date, b);
+    return b;
+  };
+  const window = (date: string): [Date, Date] => [boundaryAfter(addDays(date, -1)), boundaryAfter(date)];
+  const dateOf = (at: Date) => {
+    const d = localDate(at, tz);
+    if (at < boundaryAfter(addDays(d, -1))) return addDays(d, -1);
+    if (at >= boundaryAfter(d)) return addDays(d, 1);
+    return d;
+  };
+  return { shiftOn, window, dateOf };
+}
 
 const FALLBACK_SCHEDULE: Schedule = { startTime: '09:00', endTime: '18:00', breakMinutes: 60, workingDays: [1, 2, 3, 4, 5] };
 
@@ -54,6 +95,29 @@ export class AttendanceService {
    */
   async scheduleFor(employeeId: string, date?: string): Promise<Schedule> {
     return (await this.shiftResolver(employeeId))(date ?? todayIn((await this.tenant()).timezone));
+  }
+
+  /** The employee's shift days (punches after midnight stay with the shift they finish). */
+  async shiftCalendarFor(employeeId: string): Promise<ShiftCalendar> {
+    return shiftCalendar(await this.shiftResolver(employeeId), (await this.tenant()).timezone);
+  }
+
+  /**
+   * A corrected check-in/out time on a shift day as an instant: a check-out at or before the check-in (or before the
+   * shift day begins) is on the next calendar day, e.g. 9 pm → 12:30 am. Times that fall in another shift day are refused.
+   */
+  async correctionTimes(employeeId: string, date: string, checkIn?: string, checkOut?: string) {
+    const cal = await this.shiftCalendarFor(employeeId);
+    const tz = (await this.tenant()).timezone;
+    const [from, to] = cal.window(date);
+    const inAt = checkIn ? zonedInstant(date, checkIn.slice(0, 5), tz) : undefined;
+    let outAt = checkOut ? zonedInstant(date, checkOut.slice(0, 5), tz) : undefined;
+    if (outAt && ((inAt && outAt <= inAt) || (!inAt && outAt < from))) outAt = zonedInstant(addDays(date, 1), checkOut!.slice(0, 5), tz);
+    for (const [at, what] of [[inAt, 'check-in'], [outAt, 'check-out']] as const) {
+      if (at && (at < from || at >= to)) throw badRequest(`That ${what} time falls in another day's shift. Choose the day the shift started.`, 'OUTSIDE_SHIFT_DAY');
+    }
+    if (inAt && outAt && outAt.getTime() - inAt.getTime() > 20 * 60 * 60_000) throw badRequest('Check-out is more than 20 hours after check-in', 'SHIFT_TOO_LONG');
+    return { inAt, outAt };
   }
 
   /** Loads an employee's shift history once and resolves the shift for any date (used for date ranges). */
@@ -85,6 +149,15 @@ export class AttendanceService {
     return scheduledNetMinutes(await this.scheduleFor(employeeId));
   }
 
+  /**
+   * Called after attendance days are recalculated (punches, corrections, leave decisions…), e.g. by late attendance
+   * management. Registered at start-up; runs in the same transaction.
+   */
+  private readonly afterRecompute: ((employeeId: string, from: string, to: string) => Promise<void>)[] = [];
+  onRecompute(fn: (employeeId: string, from: string, to: string) => Promise<void>) {
+    this.afterRecompute.push(fn);
+  }
+
   /** Recompute attendance_days for an employee over a date range (only up to today). */
   async recompute(employeeId: string, from: string, to: string) {
     const tx = this.db.tx;
@@ -95,6 +168,8 @@ export class AttendanceService {
     const [emp] = await tx.select().from(employees).where(eq(employees.id, employeeId));
     if (!emp) return;
     const shiftOn = await this.shiftResolver(employeeId);
+    const cal = shiftCalendar(shiftOn, t.timezone);
+    const grace = lateSettings(t.settings.lateAttendance).graceMinutes;
 
     const startInstant = zonedInstant(addDays(from, -1), '00:00', t.timezone);
     const endInstant = zonedInstant(addDays(end, 2), '00:00', t.timezone);
@@ -124,7 +199,7 @@ export class AttendanceService {
 
     for (const date of eachDay(from, end)) {
       if (date < emp.joiningDate || (emp.exitDate && date > emp.exitDate)) continue;
-      const dayPunches = punches.filter((p) => localDate(p.punchedAt, t.timezone) === date);
+      const dayPunches = punches.filter((p) => cal.dateOf(p.punchedAt) === date);
       const leave = leaves.find((l) => l.startDate <= date && l.endDate >= date);
       const workFromHome = wfh.some((w) => w.startDate <= date && w.endDate >= date);
       const r = computeDay({
@@ -138,6 +213,7 @@ export class AttendanceService {
         compensationHalfDay: halfDays.some((h) => h.date === date),
         reducedMinutes: reducedOn(date),
         overtimeThresholdMinutes: t.settings.overtimeThresholdMinutes,
+        graceMinutes: grace,
         isFuture: date >= today,
       });
       const status = r.status === 'PENDING' ? 'ABSENT' : r.status;
@@ -154,6 +230,9 @@ export class AttendanceService {
         scheduledMinutes: r.scheduledMinutes,
         lateMinutes: r.lateMinutes,
         overtimeMinutes: r.overtimeMinutes,
+        checkInCorrected: r.checkInCorrected,
+        workScheduleId: (shiftOn(date) as Schedule & { id?: string }).id ?? null,
+        scheduledStart: shiftOn(date).startTime.slice(0, 5),
         status,
         skippedBreak: r.skippedBreak,
         earlyLeave: r.earlyLeave,
@@ -168,6 +247,7 @@ export class AttendanceService {
       // C2: completed days with overtime get an overtime record awaiting Team Lead approval.
       if (date < today) await this.syncOvertime(employeeId, date, r.overtimeMinutes);
     }
+    for (const fn of this.afterRecompute) await fn(employeeId, from, end);
   }
 
   private async syncOvertime(employeeId: string, date: string, minutes: number) {
@@ -208,11 +288,13 @@ export class AttendanceService {
       .values(punches.map((p) => ({ tenantId: t.id, employeeId: p.employeeId, punchedAt: p.at, type: p.type ?? null, source, deviceId, note: p.note })))
       .onConflictDoNothing()
       .returning({ id: attendancePunches.id });
+    // A punch after midnight can finish the previous day's shift: recalculate its shift day and its calendar day.
     const affected = new Map<string, Set<string>>();
+    const calendars = new Map<string, ShiftCalendar>();
     for (const p of punches) {
-      const d = localDate(p.at, t.timezone);
+      if (!calendars.has(p.employeeId)) calendars.set(p.employeeId, shiftCalendar(await this.shiftResolver(p.employeeId), t.timezone));
       if (!affected.has(p.employeeId)) affected.set(p.employeeId, new Set());
-      affected.get(p.employeeId)!.add(d);
+      affected.get(p.employeeId)!.add(localDate(p.at, t.timezone)).add(calendars.get(p.employeeId)!.dateOf(p.at));
     }
     for (const [emp, dates] of affected) {
       const sorted = [...dates].sort();

@@ -1,5 +1,6 @@
 import { PERMISSIONS as P, type Module, type Permission } from '@hrms/shared';
 import {
+  AlarmClock,
   FileSignature,
   BadgeCheck,
   Banknote,
@@ -96,6 +97,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/overview/leave', label: 'Overview', icon: LayoutGrid, module: 'LEAVE' },
       { href: '/attendance', label: 'Attendance', icon: Clock, module: 'ATTENDANCE' },
+      { href: '/late-attendance', label: 'Late attendance', icon: AlarmClock, module: 'ATTENDANCE', any: [P.ATTENDANCE_LATE_MANAGE, P.ATTENDANCE_LATE_DEDUCTIONS, P.ATTENDANCE_READ_ALL, P.ATTENDANCE_READ_TEAM] },
       { href: '/overtime', label: 'Overtime & compensation', icon: Timer, module: 'ATTENDANCE' },
       { href: '/leave', label: 'Leave & holidays', icon: CalendarRange, module: 'LEAVE' },
       { href: '/calendar', label: 'Calendar', icon: CalendarDays },

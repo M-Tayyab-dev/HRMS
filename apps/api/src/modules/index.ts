@@ -8,6 +8,8 @@ import { BillingController } from './platform/billing.controller';
 import { BillingService } from './platform/billing.service';
 import { BiometricController } from './attendance/biometric.controller';
 import { AttendanceService } from './attendance/attendance.service';
+import { LateController } from './attendance/late.controller';
+import { LateService } from './attendance/late.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { CommunityController } from './community/community.controller';
@@ -48,7 +50,7 @@ export class AuthModule {}
 export class EmployeesModule {}
 
 /** Part C – workforce scheduling & leave */
-@Module({ controllers: [AttendanceController, BiometricController, LeaveController], providers: [AttendanceService, LeaveService], exports: [AttendanceService, LeaveService] })
+@Module({ controllers: [AttendanceController, BiometricController, LeaveController, LateController], providers: [AttendanceService, LeaveService, LateService], exports: [AttendanceService, LeaveService, LateService] })
 export class WorkforceModule {}
 
 /** Part D – payroll */

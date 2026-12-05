@@ -74,6 +74,8 @@ export interface TenantSettings {
   companyWebsite?: string;
   /** HR letter letterhead design (LetterDesign in @hrms/shared). */
   letterDesign?: Record<string, unknown>;
+  /** Late attendance policy and email templates (LateSettings in @hrms/shared). */
+  lateAttendance?: Record<string, unknown>;
 }
 
 export const DEFAULT_TENANT_SETTINGS: TenantSettings = {
@@ -797,6 +799,11 @@ export const attendanceDays = pgTable(
     skippedBreak: boolean('skipped_break').notNull().default(false),
     earlyLeave: boolean('early_leave').notNull().default(false),
     workFromHome: boolean('work_from_home').notNull().default(false),
+    /** The check-in time was set by an approved / HR correction (such days don't count as late days). */
+    checkInCorrected: boolean('check_in_corrected').notNull().default(false),
+    /** The shift that applied on the day and its start time (HH:MM), for late reports. */
+    workScheduleId: uuid('work_schedule_id'),
+    scheduledStart: text('scheduled_start'),
     notes: text('notes'),
     updatedAt: updatedAt(),
   },
@@ -1605,4 +1612,70 @@ export const employeeShiftAssignments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('shift_assignments_emp_date_uq').on(t.employeeId, t.effectiveFrom)],
+);
+
+/**
+ * Late attendance warnings and notices sent to an employee. One automatic WARNING and at most one automatic REPEAT
+ * notice per employee per month (unique index), any number of NOTICEs issued by HR (unique per request key).
+ */
+export const lateWarnings = pgTable(
+  'late_warnings',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    period: text('period').notNull(),
+    kind: text('kind', { enum: ['WARNING', 'REPEAT', 'NOTICE'] }).notNull(),
+    lateDays: integer('late_days').notNull(),
+    lateDates: jsonb('late_dates').$type<string[]>().notNull().default([]),
+    /** Null for automatic warnings. */
+    issuedByUserId: uuid('issued_by_user_id'),
+    requestKey: text('request_key'),
+    emailTo: text('email_to').notNull(),
+    emailSubject: text('email_subject').notNull(),
+    emailBody: text('email_body').notNull(),
+    emailStatus: text('email_status', { enum: ['QUEUED', 'SENT', 'FAILED'] }).notNull().default('QUEUED'),
+    emailAttempts: integer('email_attempts').notNull().default(0),
+    emailError: text('email_error'),
+    emailSentAt: ts('email_sent_at'),
+    /** HR follow-up: OPEN until someone in HR marks it reviewed. */
+    hrStatus: text('hr_status', { enum: ['OPEN', 'REVIEWED'] }).notNull().default('OPEN'),
+    reviewedByUserId: uuid('reviewed_by_user_id'),
+    reviewedAt: ts('reviewed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('late_warnings_auto_uq').on(t.employeeId, t.period, t.kind).where(sql`kind <> 'NOTICE'`),
+    uniqueIndex('late_warnings_request_uq').on(t.tenantId, t.requestKey),
+    index('late_warnings_period_idx').on(t.tenantId, t.period),
+  ],
+);
+
+/** Salary deductions proposed for late days after the warning: HR approves before payroll uses them. One per employee per day. */
+export const lateDeductions = pgTable(
+  'late_deductions',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    period: text('period').notNull(),
+    lateDate: date('late_date', { mode: 'string' }).notNull(),
+    lateMinutes: integer('late_minutes').notNull(),
+    proposedAmount: money('proposed_amount').notNull(),
+    amount: money('amount').notNull(),
+    /** The policy used for the proposal (type, value, threshold). */
+    policy: jsonb('policy').$type<Record<string, unknown>>().notNull(),
+    status: text('status', { enum: ['PENDING', 'APPROVED', 'REJECTED', 'PROCESSED', 'CANCELLED'] }).notNull().default('PENDING'),
+    decidedByUserId: uuid('decided_by_user_id'),
+    decidedAt: ts('decided_at'),
+    decisionNote: text('decision_note'),
+    payrollRunId: uuid('payroll_run_id').references(() => payrollRuns.id, { onDelete: 'set null' }),
+    processedAt: ts('processed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('late_deductions_emp_date_uq').on(t.employeeId, t.lateDate), index('late_deductions_period_idx').on(t.tenantId, t.period, t.status)],
 );
