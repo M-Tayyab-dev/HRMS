@@ -64,6 +64,8 @@ const server = http.createServer((req, res) => {
   };
   serve();
 });
+// Never hold a request open for long: hanging requests pile up until the host refuses new ones (429).
+server.requestTimeout = 60_000;
 const port = process.env.PORT || 3000;
 server.listen(port, () => log('listening on ' + port));
 

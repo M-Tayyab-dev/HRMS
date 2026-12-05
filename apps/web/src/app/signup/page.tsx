@@ -97,7 +97,7 @@ function SignupInner() {
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_320px]">
           <Card>
             <CardBody>
-              <form onSubmit={submit} className="space-y-4" noValidate>
+              <form method="post" onSubmit={submit} className="space-y-4" noValidate>
                 {error && <div role="alert" className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</div>}
                 <Field label="Company name" required error={fieldError(form, 'companyName')}>{(a) => <Input {...a} autoComplete="organization" {...form.register('companyName')} />}</Field>
                 <FormGrid>
